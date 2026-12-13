@@ -833,6 +833,7 @@ h4 {
 .toggle-switch {
   position: relative;
   display: inline-block;
+  flex: none;
   width: 44px;
   height: 24px;
 }
