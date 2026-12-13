@@ -100,12 +100,23 @@ Rust is compiled in this repository.
 
 ## Releasing
 
-The workflow in `.github/workflows/release.yaml` builds on a tag push (`v*`),
-runs `pnpm stage:kernel`, packages with electron-builder, and uploads the
-installers to a GitHub Release in
+Tag a commit to publish:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The workflow in `.github/workflows/release.yaml` builds Windows x64, macOS
+arm64, and Linux x64 in parallel. Each runner stages its own platform's
+`ccusage` kernel, packages with electron-builder, and the final job publishes
+every artifact to one GitHub Release in
 [`The-time-forever/ccusage--desktop`](https://github.com/The-time-forever/ccusage--desktop).
-macOS and Linux jobs are present but commented out until signing and WebView
-testing are set up.
+
+Windows and Linux builds are unsigned. The macOS build is unsigned and not
+notarized, so Gatekeeper requires a manual open until signing secrets are
+configured. Intel macOS and Linux arm64 artifacts can be added later with
+dedicated runners.
 
 ## Related
 
