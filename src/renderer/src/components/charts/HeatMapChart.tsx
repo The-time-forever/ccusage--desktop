@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useCallback, useEffect } from 'react';
+import { useMemo, useRef, useState, useCallback, useLayoutEffect } from 'react';
 import type { DayEntry } from '@shared/report-types';
 import {
   buildCalendarHeatMapData,
@@ -36,11 +36,12 @@ function colorFor(value: number, max: number): string {
   return COLOR_STOPS[5];
 }
 
-// 16px cells + 3px gap give a readable GitHub-style grid. A full 12-month
-// window is 53 columns, so the grid is wider than most cards and the scroller
-// auto-advances to the newest week.
+// 16px cells + 3px gap give a readable GitHub-style grid. The number of
+// columns shown is derived from the container width, so the chart crops to
+// the most recent weeks instead of growing a horizontal scrollbar.
 const CELL_SIZE = 16;
 const CELL_GAP = 3;
+const COL_WIDTH = CELL_SIZE + CELL_GAP;
 const DAY_LABEL_WIDTH = 36;
 const TOP_PADDING = 8;
 const MONTH_LABEL_HEIGHT = 18;
@@ -58,9 +59,7 @@ export default function HeatMapChart({
   );
 
   const totalCols = weekLabels.length;
-  const gridWidth = totalCols * (CELL_SIZE + CELL_GAP);
-  const gridHeight = 7 * (CELL_SIZE + CELL_GAP);
-  const svgWidth = gridWidth + RIGHT_PADDING;
+  const gridHeight = 7 * COL_WIDTH;
   const svgHeight = MONTH_LABEL_HEIGHT + TOP_PADDING + gridHeight;
 
   const cellMap = useMemo(() => {
@@ -70,6 +69,46 @@ export default function HeatMapChart({
   }, [cells]);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const [availableWidth, setAvailableWidth] = useState(0);
+
+  // Track the grid area's width so the visible slice follows the card as it
+  // resizes. useLayoutEffect avoids painting the full-year grid first.
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => setAvailableWidth(el.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Crop to the most recent weeks that fit. When the card is wide enough for
+  // the full year, every column is shown.
+  const visibleCols = availableWidth > 0
+    ? Math.max(1, Math.min(totalCols, Math.floor((availableWidth - RIGHT_PADDING) / COL_WIDTH)))
+    : totalCols;
+  const startCol = Math.max(0, totalCols - visibleCols);
+  const svgWidth = visibleCols * COL_WIDTH + RIGHT_PADDING;
+
+  // Month labels for the visible slice. If the slice starts mid-month, carry
+  // the label from the last hidden column so the first cells stay labeled.
+  const visibleLabels = useMemo(() => {
+    const labels: Array<{ col: number; label: string }> = [];
+    for (let col = startCol; col < totalCols; col++) {
+      if (weekLabels[col]) labels.push({ col, label: weekLabels[col] });
+    }
+    if (labels.length === 0 || labels[0].col !== startCol) {
+      for (let col = startCol - 1; col >= 0; col--) {
+        if (weekLabels[col]) {
+          labels.unshift({ col: startCol, label: weekLabels[col] });
+          break;
+        }
+      }
+    }
+    return labels;
+  }, [weekLabels, startCol, totalCols]);
+
   const [tooltip, setTooltip] = useState<{
     x: number;
     y: number;
@@ -77,32 +116,17 @@ export default function HeatMapChart({
     value: number;
   } | null>(null);
 
-  // Keep the most recent week in view, like GitHub/Codex. Runs when the
-  // 12-month grid first renders and whenever the data changes.
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    if (maxScroll <= 0) return;
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const frame = requestAnimationFrame(() => {
-      el.scrollTo({ left: maxScroll, behavior: reduceMotion ? 'auto' : 'smooth' });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [cells, weekLabels.length]);
-
   const handleMouseMove = useCallback(
     (e: React.MouseEvent<SVGSVGElement>) => {
-      // Use the SVG's rect so coordinates stay correct while the container
-      // is horizontally scrolled.
       const rect = e.currentTarget.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
 
-      const col = Math.floor(x / (CELL_SIZE + CELL_GAP));
-      const row = Math.floor((y - MONTH_LABEL_HEIGHT - TOP_PADDING) / (CELL_SIZE + CELL_GAP));
+      const offset = Math.floor(x / COL_WIDTH);
+      const col = startCol + offset;
+      const row = Math.floor((y - MONTH_LABEL_HEIGHT - TOP_PADDING) / COL_WIDTH);
 
-      if (col < 0 || col >= totalCols || row < 0 || row >= 7) {
+      if (offset < 0 || offset >= visibleCols || row < 0 || row >= 7) {
         setTooltip(null);
         return;
       }
@@ -115,7 +139,7 @@ export default function HeatMapChart({
 
       setTooltip({ x, y, date: cell.date, value: cell.value });
     },
-    [cellMap, totalCols]
+    [cellMap, startCol, visibleCols]
   );
 
   const handleMouseLeave = useCallback(() => setTooltip(null), []);
@@ -143,7 +167,7 @@ export default function HeatMapChart({
       onMouseLeave={handleMouseLeave}
     >
       <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
-        {/* Day-of-week labels stay pinned while the 12-month grid scrolls. */}
+        {/* Day-of-week labels stay pinned at the left of the cropped grid. */}
         <svg
           width={DAY_LABEL_WIDTH}
           height={svgHeight}
@@ -154,7 +178,7 @@ export default function HeatMapChart({
             <text
               key={`day-${row}`}
               x={DAY_LABEL_WIDTH - 6}
-              y={MONTH_LABEL_HEIGHT + TOP_PADDING + row * (CELL_SIZE + CELL_GAP) + CELL_SIZE - 2}
+              y={MONTH_LABEL_HEIGHT + TOP_PADDING + row * COL_WIDTH + CELL_SIZE - 2}
               fontSize={9}
               fill="var(--text-muted)"
               textAnchor="end"
@@ -164,12 +188,10 @@ export default function HeatMapChart({
           ))}
         </svg>
 
-        {/* Horizontally scrollable grid. The scroller auto-advances to the
-            newest week when the data changes. */}
+        {/* The visible slice is clipped to the container; no scrollbar. */}
         <div
           ref={containerRef}
-          className="heatmap-scroller"
-          style={{ flex: 1, minWidth: 0, overflowX: 'auto', overflowY: 'hidden', position: 'relative' }}
+          style={{ flex: 1, minWidth: 0, overflow: 'hidden', position: 'relative' }}
         >
           <svg
             width={svgWidth}
@@ -178,12 +200,11 @@ export default function HeatMapChart({
             onMouseMove={handleMouseMove}
           >
             {/* Month labels along the top */}
-            {weekLabels.map((label, col) => {
-              if (!label) return null;
-              const x = col * (CELL_SIZE + CELL_GAP);
+            {visibleLabels.map(({ col, label }) => {
+              const x = (col - startCol) * COL_WIDTH;
               return (
                 <text
-                  key={`month-${col}`}
+                  key={`month-${col}-${label}`}
                   x={x}
                   y={MONTH_LABEL_HEIGHT - 2}
                   fontSize={10}
@@ -194,13 +215,14 @@ export default function HeatMapChart({
               );
             })}
 
-            {/* Grid cells */}
-            {Array.from({ length: totalCols }).map((_, col) =>
+            {/* Grid cells for the visible slice */}
+            {Array.from({ length: visibleCols }).map((_, offset) =>
               Array.from({ length: 7 }).map((_, row) => {
+                const col = startCol + offset;
                 const cell = cellMap.get(`${col}|${row}`);
                 const val = cell?.value ?? 0;
-                const x = col * (CELL_SIZE + CELL_GAP);
-                const y = MONTH_LABEL_HEIGHT + TOP_PADDING + row * (CELL_SIZE + CELL_GAP);
+                const x = offset * COL_WIDTH;
+                const y = MONTH_LABEL_HEIGHT + TOP_PADDING + row * COL_WIDTH;
                 const fill = val > 0 ? colorFor(val, maxValue) : COLOR_STOPS[0];
 
                 return (
@@ -251,7 +273,7 @@ export default function HeatMapChart({
         </div>
       </div>
 
-      {/* Legend stays outside the scroller so it never scrolls away. */}
+      {/* Legend stays outside the clipped area so it never gets cropped. */}
       <div
         style={{
           display: 'flex',
