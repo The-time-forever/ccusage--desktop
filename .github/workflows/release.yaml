@@ -51,7 +51,7 @@ jobs:
 
       - name: Install Linux packaging tools
         if: matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot
+        run: sudo apt-get update && sudo apt-get install -y fakeroot
 
       # Stage + compile + Vite bundle. stage:kernel fails if the pinned
       # ccusageVersion and the installed kernel disagree.
