@@ -245,6 +245,13 @@ export interface CalendarHeatMap {
   maxValue: number;
 }
 
+export interface CalendarHeatMapOptions {
+  /** First day of the grid window (YYYY-MM-DD). Defaults to the first entry date. */
+  startDate?: string;
+  /** Last day of the grid window (YYYY-MM-DD). Defaults to the last entry date. */
+  endDate?: string;
+}
+
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -275,10 +282,15 @@ function formatLocalDate(dt: Date): string {
  * but always projects them onto a per-day calendar grid. For weekly/monthly
  * granularities the caller should pre-aggregate into daily buckets so each
  * cell still represents one calendar day.
+ *
+ * Pass `startDate` / `endDate` to render a fixed window (for example, the last
+ * 12 months) even when the data only covers part of it. Without a window the
+ * grid spans from the first to the last entry date.
  */
-export function buildCalendarHeatMapData(entries: DayEntry[]): CalendarHeatMap {
-  if (entries.length === 0) return { cells: [], weekLabels: [], maxValue: 0 };
-
+export function buildCalendarHeatMapData(
+  entries: DayEntry[],
+  options: CalendarHeatMapOptions = {}
+): CalendarHeatMap {
   // Aggregate tokens per date string
   const byDate = new Map<string, number>();
   for (const e of entries) {
@@ -286,11 +298,17 @@ export function buildCalendarHeatMapData(entries: DayEntry[]): CalendarHeatMap {
     byDate.set(e.date, (byDate.get(e.date) ?? 0) + (e.totalTokens ?? 0));
   }
 
-  if (byDate.size === 0) return { cells: [], weekLabels: [], maxValue: 0 };
-
   const sortedDates = [...byDate.keys()].sort();
-  const first = parseLocalDate(sortedDates[0]);
-  const last = parseLocalDate(sortedDates[sortedDates.length - 1]);
+  const hasWindow = Boolean(options.startDate && options.endDate);
+  if (!hasWindow && sortedDates.length === 0) {
+    return { cells: [], weekLabels: [], maxValue: 0 };
+  }
+
+  const first = parseLocalDate(options.startDate ?? sortedDates[0]);
+  const last = parseLocalDate(options.endDate ?? sortedDates[sortedDates.length - 1]);
+  if (Number.isNaN(first.getTime()) || Number.isNaN(last.getTime()) || last < first) {
+    return { cells: [], weekLabels: [], maxValue: 0 };
+  }
 
   // Snap to the Sunday that starts the first week
   const startSunday = new Date(first);
@@ -316,7 +334,8 @@ export function buildCalendarHeatMapData(entries: DayEntry[]): CalendarHeatMap {
 
     for (let row = 0; row < 7; row++) {
       const dateStr = formatLocalDate(cursor);
-      const val = byDate.get(dateStr) ?? 0;
+      const inWindow = cursor >= first && cursor <= last;
+      const val = inWindow ? (byDate.get(dateStr) ?? 0) : 0;
       if (val > 0) {
         cells.push({ date: dateStr, value: val, col, row });
         if (val > maxVal) maxVal = val;

@@ -383,7 +383,12 @@ export default function Dashboard({ config }: DashboardProps) {
               <p>No usage data found in the last 12 months across all agents.</p>
             </div>
           ) : (
-            <HeatMapChart entries={heatmapEntries} height={280} />
+            <HeatMapChart
+              entries={heatmapEntries}
+              height={200}
+              fromDate={heatmapSinceDate}
+              toDate={toDate}
+            />
           )}
         </div>
 
