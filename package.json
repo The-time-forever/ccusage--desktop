@@ -3,7 +3,10 @@
 	"version": "1.0.0",
 	"description": "ccusage Desktop Application - Analyze coding agent CLI token usage and costs",
 	"main": "dist/main/main.js",
-	"author": "ccusage",
+	"author": {
+		"name": "ccusage",
+		"email": "The-time-forever@users.noreply.github.com"
+	},
 	"license": "MIT",
 	"homepage": "https://github.com/The-time-forever/ccusage--desktop#readme",
 	"private": true,
@@ -91,16 +94,10 @@
 		"win": {
 			"target": [
 				{
-					"target": "nsis",
-					"arch": [
-						"x64"
-					]
+					"target": "nsis"
 				},
 				{
-					"target": "portable",
-					"arch": [
-						"x64"
-					]
+					"target": "portable"
 				}
 			],
 			"icon": "build/icon.ico"
@@ -119,18 +116,10 @@
 		"mac": {
 			"target": [
 				{
-					"target": "dmg",
-					"arch": [
-						"x64",
-						"arm64"
-					]
+					"target": "dmg"
 				},
 				{
-					"target": "zip",
-					"arch": [
-						"x64",
-						"arm64"
-					]
+					"target": "zip"
 				}
 			],
 			"icon": "build/icon.icns",
@@ -143,29 +132,18 @@
 		"linux": {
 			"target": [
 				{
-					"target": "AppImage",
-					"arch": [
-						"x64",
-						"arm64"
-					]
+					"target": "AppImage"
 				},
 				{
-					"target": "deb",
-					"arch": [
-						"x64",
-						"arm64"
-					]
+					"target": "deb"
 				},
 				{
-					"target": "rpm",
-					"arch": [
-						"x64",
-						"arm64"
-					]
+					"target": "rpm"
 				}
 			],
 			"icon": "build/icon.png",
 			"category": "Development",
+			"maintainer": "ccusage <The-time-forever@users.noreply.github.com>",
 			"desktop": {
 				"Name": "ccusage",
 				"Comment": "Analyze coding agent CLI token usage and costs",
