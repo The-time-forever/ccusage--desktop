@@ -1,0 +1,59 @@
+name: release
+
+# Tag a commit (v1.2.3) to build and publish installers. The kernel is fetched
+# from npm at the version pinned in package.json; no Rust toolchain is needed.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Stage + compile + Vite bundle. stage:kernel fails if the pinned
+      # ccusageVersion and the installed kernel disagree.
+      - run: pnpm build
+
+      - name: Package
+        shell: bash
+        run: pnpm exec electron-builder --win --publish never
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          KERNEL=$(node -p "require('./package.json').ccusageVersion")
+          gh release create "$TAG" \
+            release/*.exe \
+            release/latest.yml \
+            release/*.blockmap \
+            --title "ccusage Desktop $TAG" \
+            --notes "Bundles the ccusage ${KERNEL} kernel from npm."
+
+# macOS and Linux need signing/hardened-runtime decisions first; add jobs here
+# when those artifacts are ready. Each runner stages its own platform's native
+# package, so no cross-compilation is involved.
+#
+#  macos:
+#    runs-on: macos-latest
+#    steps: [ ... pnpm build, electron-builder --mac ... ]
+#  linux:
+#    runs-on: ubuntu-latest
+#    steps: [ ... pnpm build, electron-builder --linux ... ]

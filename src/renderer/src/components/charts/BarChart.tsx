@@ -1,0 +1,249 @@
+import { useMemo, useState } from 'react';
+import ReactECharts from 'echarts-for-react';
+import type { DayEntry } from '@shared/report-types';
+import {
+  buildStackedBarData,
+  generateDateRange,
+  type Granularity,
+} from '@renderer/utils/chart-helpers';
+
+interface BarChartProps {
+  entries: DayEntry[];
+  height?: number;
+  title?: string;
+  /** When provided, the chart renders every date in this range (no gaps). */
+  fromDate?: string;
+  toDate?: string;
+  granularity?: Granularity;
+}
+
+// Low-saturation warm/neutral palette
+export const MODEL_COLORS = [
+  '#D97757', '#8B7CB6', '#6B9E7A', '#C9A961', '#7BA3C4',
+  '#B85A3D', '#9B8AA6', '#8AAB7A', '#B89C5A', '#6B8AA4',
+];
+
+const TOP_N = 6;
+
+export default function BarChart({
+  entries,
+  height = 300,
+  title = 'Daily Token Usage by Model',
+  fromDate,
+  toDate,
+  granularity = 'daily',
+}: BarChartProps) {
+  const [showAll, setShowAll] = useState(false);
+
+  const fullRange = useMemo(
+    () => (fromDate && toDate ? generateDateRange(fromDate, toDate, granularity) : undefined),
+    [fromDate, toDate, granularity]
+  );
+
+  const { dates, series } = useMemo(
+    () => buildStackedBarData(entries, fullRange),
+    [entries, fullRange]
+  );
+
+  // Aggregate per-model totals for legend ordering (Top N + "Other")
+  const modelTotals = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const s of series) {
+      totals.set(s.name, s.data.reduce((sum, v) => sum + v, 0));
+    }
+    return [...totals.entries()].sort((a, b) => b[1] - a[1]);
+  }, [series]);
+
+  const topModels = showAll ? modelTotals : modelTotals.slice(0, TOP_N);
+  const otherModels = showAll ? [] : modelTotals.slice(TOP_N);
+  const hasMore = modelTotals.length > TOP_N;
+
+  const visibleSeries = useMemo(() => {
+    if (!hasMore || showAll) return series;
+    const topNames = new Set(topModels.map(([n]) => n));
+    const otherSum = dates.map((_, i) =>
+      series
+        .filter((s) => !topNames.has(s.name))
+        .reduce((sum, s) => sum + (s.data[i] ?? 0), 0)
+    );
+    return [
+      ...series.filter((s) => topNames.has(s.name)),
+      { name: 'Other', data: otherSum },
+    ];
+  }, [series, topModels, hasMore, showAll, dates]);
+
+  const otherTotal = otherModels.reduce((s, [, v]) => s + v, 0);
+  const legendItems: Array<[string, number]> = showAll
+    ? modelTotals
+    : otherModels.length > 0
+      ? [...topModels, ['Other', otherTotal]]
+      : topModels;
+
+  const option = useMemo(() => {
+    if (dates.length === 0 || visibleSeries.length === 0) {
+      return {
+        title: {
+          text: 'No data for comparison',
+          left: 'center',
+          top: 'middle',
+          textStyle: { color: '#9B9690', fontSize: 13, fontWeight: 'normal' },
+        },
+      };
+    }
+
+    // Adaptive label layout — more data points → more rotation + thinning
+    const labelRotate = dates.length > 14 ? 45 : dates.length > 7 ? 20 : 0;
+    const labelInterval = dates.length > 20
+      ? Math.floor(dates.length / 10)
+      : dates.length > 14
+        ? 1
+        : 0;
+    const gridBottom = labelRotate > 0 ? 48 : 32;
+
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: '#FFFFFF',
+        borderColor: '#E5E3DC',
+        borderWidth: 1,
+        textStyle: { color: '#2D2A26', fontSize: 12 },
+        extraCssText: 'box-shadow: 0 2px 8px rgba(45,42,38,0.08); border-radius: 8px;',
+        valueFormatter: (val: number) => val.toLocaleString(),
+      },
+      legend: { show: false },
+      grid: {
+        top: 8,
+        left: 48,
+        right: 16,
+        bottom: gridBottom,
+        containLabel: true,
+      },
+      xAxis: {
+        type: 'category',
+        data: dates,
+        axisLabel: {
+          color: '#9B9690',
+          fontSize: 11,
+          rotate: labelRotate,
+          interval: labelInterval,
+          margin: 6,
+        },
+        axisLine: { lineStyle: { color: '#E5E3DC' } },
+        axisTick: { show: false },
+      },
+      yAxis: {
+        type: 'value',
+        name: 'Tokens',
+        nameTextStyle: { color: '#9B9690', fontSize: 11 },
+        axisLabel: {
+          color: '#9B9690',
+          fontSize: 11,
+          margin: 4,
+          formatter: (v: number) => {
+            if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+            if (v >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
+            return String(v);
+          },
+        },
+        axisLine: { show: false },
+        axisTick: { show: false },
+        splitLine: { lineStyle: { color: '#EFEEE8', type: 'dashed' } },
+      },
+      series: visibleSeries.map((s, i) => ({
+        name: s.name,
+        type: 'bar',
+        stack: 'total',
+        data: s.data,
+        emphasis: { focus: 'series' },
+        itemStyle: {
+          color: s.name === 'Other' ? '#C5C0B8' : MODEL_COLORS[i % MODEL_COLORS.length],
+          borderRadius: i === visibleSeries.length - 1 ? [4, 4, 0, 0] : [0, 0, 0, 0],
+        },
+      })),
+    };
+  }, [dates, visibleSeries]);
+
+  return (
+    <div>
+      {/* Title */}
+      <div
+        style={{
+          fontSize: 14,
+          fontWeight: 600,
+          fontFamily: 'var(--font-serif)',
+          color: 'var(--text-primary)',
+          marginBottom: 8,
+        }}
+      >
+        {title}
+      </div>
+
+      {/* Legend — its own row, flex-wrap, never overlaps the title */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '6px 14px',
+          marginBottom: 12,
+          alignItems: 'center',
+        }}
+      >
+        {legendItems.map(([name, val], i) => {
+          const color = name === 'Other' ? '#C5C0B8' : MODEL_COLORS[i % MODEL_COLORS.length];
+          return (
+            <span
+              key={name}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontSize: 11,
+                color: 'var(--text-secondary)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <span
+                style={{
+                  display: 'inline-block',
+                  width: 10,
+                  height: 10,
+                  borderRadius: 2,
+                  backgroundColor: color,
+                  flexShrink: 0,
+                }}
+              />
+              {name}
+              <span style={{ color: 'var(--text-muted)' }}>
+                ({val.toLocaleString()})
+              </span>
+            </span>
+          );
+        })}
+        {hasMore && (
+          <button
+            onClick={() => setShowAll((v) => !v)}
+            style={{
+              fontSize: 11,
+              color: 'var(--accent-primary)',
+              background: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              padding: '0 4px',
+              fontWeight: 500,
+            }}
+          >
+            {showAll ? 'Show less' : `+${modelTotals.length - TOP_N} more`}
+          </button>
+        )}
+      </div>
+
+      {/* Chart */}
+      <ReactECharts
+        option={option}
+        style={{ height, width: '100%' }}
+        opts={{ renderer: 'canvas' }}
+      />
+    </div>
+  );
+}

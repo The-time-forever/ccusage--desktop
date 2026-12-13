@@ -1,0 +1,6 @@
+# Single-package repository: this file only carries pnpm settings.
+allowBuilds:
+  electron: true
+  electron-builder: true
+  app-builder-bin: true
+  esbuild: true

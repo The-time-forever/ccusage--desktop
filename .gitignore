@@ -1,0 +1,15 @@
+node_modules
+dist
+release
+out
+# Staged kernel binary + provenance; produced by `pnpm stage:kernel`.
+resources/binaries
+*.tgz
+*.tsbuildinfo
+*.log
+logs
+coverage
+.env
+.env.*.local
+.idea
+.DS_Store
