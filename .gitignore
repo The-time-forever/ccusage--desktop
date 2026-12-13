@@ -11,5 +11,7 @@ logs
 coverage
 .env
 .env.*.local
+# Local registry/mirror config; may contain auth tokens.
+.npmrc
 .idea
 .DS_Store

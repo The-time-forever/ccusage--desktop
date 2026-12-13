@@ -232,7 +232,10 @@ export default function HeatMapChart({ entries, height = 300 }: HeatMapChartProp
             {tooltip.date}
           </div>
           <div style={{ fontSize: 13, color: '#2D2A26', fontWeight: 600 }}>
-            {formatNumber(tooltip.value)} tokens
+            <span style={{ fontFamily: 'var(--font-numeric)', fontVariantNumeric: 'tabular-nums lining-nums' }}>
+              {formatNumber(tooltip.value)}
+            </span>{' '}
+            tokens
           </div>
         </div>
       )}

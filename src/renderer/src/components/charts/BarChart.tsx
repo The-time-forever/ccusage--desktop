@@ -6,6 +6,7 @@ import {
   generateDateRange,
   type Granularity,
 } from '@renderer/utils/chart-helpers';
+import { FONT_DISPLAY } from '@renderer/utils/typography';
 
 interface BarChartProps {
   entries: DayEntry[];
@@ -86,7 +87,7 @@ export default function BarChart({
           text: 'No data for comparison',
           left: 'center',
           top: 'middle',
-          textStyle: { color: '#9B9690', fontSize: 13, fontWeight: 'normal' },
+          textStyle: { color: '#9B9690', fontSize: 13, fontWeight: 'normal', fontFamily: FONT_DISPLAY },
         },
       };
     }
@@ -125,6 +126,7 @@ export default function BarChart({
         axisLabel: {
           color: '#9B9690',
           fontSize: 11,
+          fontFamily: FONT_DISPLAY,
           rotate: labelRotate,
           interval: labelInterval,
           margin: 6,
@@ -135,10 +137,11 @@ export default function BarChart({
       yAxis: {
         type: 'value',
         name: 'Tokens',
-        nameTextStyle: { color: '#9B9690', fontSize: 11 },
+        nameTextStyle: { color: '#9B9690', fontSize: 11, fontFamily: FONT_DISPLAY },
         axisLabel: {
           color: '#9B9690',
           fontSize: 11,
+          fontFamily: FONT_DISPLAY,
           margin: 4,
           formatter: (v: number) => {
             if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
@@ -214,7 +217,13 @@ export default function BarChart({
                 }}
               />
               {name}
-              <span style={{ color: 'var(--text-muted)' }}>
+              <span
+                style={{
+                  color: 'var(--text-muted)',
+                  fontFamily: 'var(--font-numeric)',
+                  fontVariantNumeric: 'tabular-nums lining-nums',
+                }}
+              >
                 ({val.toLocaleString()})
               </span>
             </span>

@@ -52,9 +52,13 @@
   --transition-fast: 150ms ease;
   --transition-normal: 250ms ease;
 
-  /* Typography */
-  --font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-serif: 'Georgia', 'Times New Roman', 'Songti SC', 'Noto Serif SC', serif;
+  /* Typography — Inter for body/UI, Source Serif 4 for titles and numbers */
+  --font-family: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-serif: 'Source Serif 4 Variable', 'Source Serif 4', 'Source Serif Pro', Georgia,
+    'Times New Roman', 'Songti SC', 'Noto Serif SC', serif;
+  --font-numeric: 'Source Serif 4 Variable', 'Source Serif 4', 'Source Serif Pro', Georgia,
+    'Times New Roman', serif;
   --font-mono: 'SF Mono', Consolas, 'Liberation Mono', Menlo, monospace;
 }
 
@@ -127,6 +131,16 @@ textarea {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
+}
+
+/* Titles use Source Serif 4; body and UI text stay on Inter. */
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 ::-webkit-scrollbar {
@@ -919,7 +933,8 @@ textarea {
   font-size: 26px;
   font-weight: 700;
   color: var(--text-primary);
-  font-family: var(--font-serif);
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums lining-nums;
   letter-spacing: -0.02em;
 }
 

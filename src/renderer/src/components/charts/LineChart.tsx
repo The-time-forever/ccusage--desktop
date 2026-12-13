@@ -6,6 +6,7 @@ import {
   generateDateRange,
   type Granularity,
 } from '@renderer/utils/chart-helpers';
+import { FONT_DISPLAY } from '@renderer/utils/typography';
 
 interface LineChartProps {
   entries: DayEntry[];
@@ -38,7 +39,7 @@ export default function LineChart({
           text: 'No data for trend',
           left: 'center',
           top: 'middle',
-          textStyle: { color: '#9B9690', fontSize: 13, fontWeight: 'normal' },
+          textStyle: { color: '#9B9690', fontSize: 13, fontWeight: 'normal', fontFamily: FONT_DISPLAY },
         },
       };
     }
@@ -62,7 +63,7 @@ export default function LineChart({
         text: 'Usage Trend',
         left: 'center',
         top: 0,
-        textStyle: { color: '#2D2A26', fontSize: 13, fontWeight: 600, fontFamily: 'Georgia, serif' },
+        textStyle: { color: '#2D2A26', fontSize: 13, fontWeight: 600, fontFamily: FONT_DISPLAY },
       },
       tooltip: {
         trigger: 'axis',
@@ -95,6 +96,7 @@ export default function LineChart({
         axisLabel: {
           color: '#9B9690',
           fontSize: 11,
+          fontFamily: FONT_DISPLAY,
           rotate: labelRotate,
           interval: labelInterval,
           margin: 8,
@@ -108,10 +110,11 @@ export default function LineChart({
         {
           type: 'value',
           name: 'Tokens',
-          nameTextStyle: { color: '#7BA3C4', fontSize: 11, padding: [0, 0, 0, 0] },
+          nameTextStyle: { color: '#7BA3C4', fontSize: 11, fontFamily: FONT_DISPLAY, padding: [0, 0, 0, 0] },
           axisLabel: {
             color: '#9B9690',
             fontSize: 11,
+            fontFamily: FONT_DISPLAY,
             formatter: (v: number) => {
               if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
               if (v >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
@@ -126,10 +129,11 @@ export default function LineChart({
         {
           type: 'value',
           name: 'Cost ($)',
-          nameTextStyle: { color: '#D97757', fontSize: 11 },
+          nameTextStyle: { color: '#D97757', fontSize: 11, fontFamily: FONT_DISPLAY },
           axisLabel: {
             color: '#9B9690',
             fontSize: 11,
+            fontFamily: FONT_DISPLAY,
             formatter: (v: number) => `$${v.toFixed(2)}`,
           },
           axisLine: { show: false },
