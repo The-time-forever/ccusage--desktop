@@ -2,6 +2,30 @@ import { useEffect, useState } from 'react';
 import { AVAILABLE_AGENTS } from '@shared/constants';
 import { useI18n } from '@renderer/i18n';
 
+/** Official project sites for the agent harnesses the kernel supports. */
+const AGENT_HOMEPAGES: Record<string, string> = {
+  codex: 'https://openai.com/codex/',
+  claude: 'https://www.anthropic.com/claude-code',
+  opencode: 'https://opencode.ai/',
+  pi: 'https://pi.dev/',
+  amp: 'https://ampcode.com/',
+  codebuff: 'https://codebuff.com/',
+  copilot: 'https://github.com/features/copilot',
+  droid: 'https://factory.ai/',
+  gemini: 'https://github.com/google-gemini/gemini-cli',
+  goose: 'https://block.github.io/goose/',
+  hermes: 'https://github.com/NousResearch/hermes-agent',
+  kilo: 'https://kilo.ai/',
+  kimi: 'https://github.com/MoonshotAI/kimi-cli',
+  openclaw: 'https://openclaw.ai/',
+  qwen: 'https://github.com/QwenLM/qwen-code',
+  antigravity: 'https://antigravity.google/',
+  grok: 'https://x.ai/cli/',
+  zcode: 'https://zcode.z.ai/',
+  cline: 'https://cline.bot/',
+  dsh: 'https://github.com/deepseek-ai/deepseek-harness'
+};
+
 export default function Agents() {
   const { t } = useI18n();
   const [availableAgents, setAvailableAgents] = useState<string[]>([...AVAILABLE_AGENTS]);
@@ -12,8 +36,10 @@ export default function Agents() {
     }).catch(() => {});
   }, []);
 
-  const openDocs = (agent: string) => {
-    window.electronAPI.app.openExternal(`https://ccusage.com/guide/${agent}/`);
+  const openHomepage = (agent: string) => {
+    window.electronAPI.app.openExternal(
+      AGENT_HOMEPAGES[agent] ?? `https://ccusage.com/guide/${agent}/`
+    );
   };
 
   return (
@@ -43,7 +69,7 @@ export default function Agents() {
                 key={agent}
                 className="btn btn-outline btn-sm"
                 style={{ justifyContent: 'center' }}
-                onClick={() => openDocs(agent)}
+                onClick={() => openHomepage(agent)}
               >
                 {agent}
               </button>

@@ -129,7 +129,7 @@ const en = {
   'agents.subtitle': 'Browse the AI coding agent adapters supported by ccusage',
   'agents.supported': 'Supported Agents',
   'agents.supportedBody':
-    'ccusage supports analyzing data from these AI coding agents. Click an agent to view its documentation.',
+    'ccusage supports analyzing data from these AI coding agents. Click an agent to visit its official website.',
   'agents.available': '{count} agents available',
   'agents.dataLocations': 'Data Locations',
   'agents.dataLocationsHelp':
@@ -399,7 +399,7 @@ const zhCN: Record<TranslationKey, string> = {
   'agents.title': '代理',
   'agents.subtitle': '查看 ccusage 支持的 AI 编程代理适配器',
   'agents.supported': '支持的代理',
-  'agents.supportedBody': 'ccusage 支持分析以下 AI 编程代理的数据。点击代理即可查看其文档。',
+  'agents.supportedBody': 'ccusage 支持分析以下 AI 编程代理的数据。点击代理即可访问其官网。',
   'agents.available': '共 {count} 个可用代理',
   'agents.dataLocations': '数据位置',
   'agents.dataLocationsHelp': 'ccusage 从系统中各代理的默认位置读取数据。点击可打开对应文件夹。',
