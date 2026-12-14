@@ -72,7 +72,7 @@ never starts reporting silently. Delete that line to inherit the kernel default.
 | `pnpm build` | Stage + tsc main/preload + Vite renderer → `dist/` |
 | `pnpm start` | Launch Electron against the built `dist/` |
 | `pnpm pack` | Build + electron-builder `--dir` (unpacked app) |
-| `pnpm dist:win` | Windows NSIS installer + portable exe |
+| `pnpm dist:win` | Windows NSIS installer (portable target intentionally omitted) |
 | `pnpm dist:mac` | macOS DMG + zip |
 | `pnpm dist:linux` | Linux AppImage + deb + rpm |
 | `pnpm typecheck` | `tsc --noEmit` for both configs |

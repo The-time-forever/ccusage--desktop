@@ -27,7 +27,7 @@
 		"start": "electron .",
 		"pack": "pnpm build && electron-builder --dir",
 		"dist": "pnpm build && electron-builder",
-		"dist:win": "pnpm build && electron-builder --win",
+		"dist:win": "pnpm build && electron-builder --win nsis",
 		"dist:mac": "pnpm build && electron-builder --mac",
 		"dist:linux": "pnpm build && electron-builder --linux",
 		"release": "pnpm build && electron-builder --publish always",
@@ -95,9 +95,6 @@
 			"target": [
 				{
 					"target": "nsis"
-				},
-				{
-					"target": "portable"
 				}
 			],
 			"icon": "build/icon.ico"
@@ -109,9 +106,6 @@
 			"createStartMenuShortcut": true,
 			"shortcutName": "ccusage",
 			"artifactName": "${productName}-${version}-${arch}-installer.${ext}"
-		},
-		"portable": {
-			"artifactName": "${productName}-${version}-${arch}-portable.${ext}"
 		},
 		"mac": {
 			"target": [
