@@ -46,16 +46,13 @@ export default function TitleBar() {
       </div>
       <div className="title-bar-actions">
         <button
-          className="title-bar-btn"
+          className={`title-bar-btn ${isAlwaysOnTop ? 'active' : ''}`}
           onClick={handleToggleAlwaysOnTop}
           title={t('titlebar.toggleAlwaysOnTop')}
         >
           <svg viewBox="0 0 24 24">
-            {isAlwaysOnTop ? (
-              <path d="M3 3h18v18H3V3zm2 2v14h14V5H5zm2 4h10v2h-4v4h2v2h-4v-2H9v-2h2V9H7V7z" />
-            ) : (
-              <path d="M16 12H4V4h12v8zm2-10H2v12h2V4h14V2zm4 4v14H8v-2h12V6h2z" />
-            )}
+            <path d="M12 17v5" />
+            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 0-2H8a1 1 0 0 0 0 2 1 1 0 0 1 1 1z" />
           </svg>
         </button>
         <button
@@ -63,8 +60,8 @@ export default function TitleBar() {
           onClick={handleMinimize}
           title={t('titlebar.minimize')}
         >
-          <svg viewBox="0 0 12 12">
-            <path d="M0 6h12" strokeWidth="2" />
+          <svg viewBox="0 0 24 24">
+            <path d="M5 12h14" />
           </svg>
         </button>
         <button
@@ -73,12 +70,13 @@ export default function TitleBar() {
           title={isMaximized ? t('titlebar.restore') : t('titlebar.maximize')}
         >
           {isMaximized ? (
-            <svg viewBox="0 0 12 12">
-              <path d="M2 2h6v2h2v6H4V8H2V2zm2 2v4h4V4H4z" />
+            <svg viewBox="0 0 24 24">
+              <rect x="8" y="8" width="11" height="11" rx="1.5" />
+              <path d="M16 8V6.5A1.5 1.5 0 0 0 14.5 5h-9A1.5 1.5 0 0 0 4 6.5v9A1.5 1.5 0 0 0 5.5 17H8" />
             </svg>
           ) : (
-            <svg viewBox="0 0 12 12">
-              <path d="M1 1h10v10H1V1zm1 1v8h8V2H2z" />
+            <svg viewBox="0 0 24 24">
+              <rect x="5" y="5" width="14" height="14" rx="1.5" />
             </svg>
           )}
         </button>
@@ -87,8 +85,8 @@ export default function TitleBar() {
           onClick={handleClose}
           title={t('titlebar.close')}
         >
-          <svg viewBox="0 0 12 12">
-            <path d="M1 1l10 10M11 1L1 11" strokeWidth="1.5" />
+          <svg viewBox="0 0 24 24">
+            <path d="M6 6l12 12M18 6L6 18" />
           </svg>
         </button>
       </div>
