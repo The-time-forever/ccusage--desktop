@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppConfig, UpdateStatus, SystemInfo } from '@shared/types';
 import { AVAILABLE_AGENTS, DEFAULT_CONFIG, ALL_AGENTS } from '@shared/constants';
 import { LANGUAGE_OPTIONS, getLanguageLabel } from '@shared/i18n';
@@ -17,13 +17,12 @@ type TabKey = 'general' | 'appearance' | 'updates' | 'advanced';
 export default function Settings({ config, onConfigChange }: SettingsProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<TabKey>('general');
-  const [localConfig, setLocalConfig] = useState<AppConfig>(config);
-  const [hasChanges, setHasChanges] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [cliPath, setCliPath] = useState('');
   const [cliVersion, setCliVersion] = useState('');
+  const [binaryPathDraft, setBinaryPathDraft] = useState(config.customBinaryPath ?? '');
+  const applySeq = useRef(0);
 
   // --- Agent discovery: fetch all-agent data to populate the Default Agent dropdown ---
   const agentDiscoverySince = useMemo(() => computeSinceDate('monthly'), []);
@@ -48,9 +47,8 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
   }, [agentDiscoveryResult]);
 
   useEffect(() => {
-    setLocalConfig(config);
-    setHasChanges(false);
-  }, [config]);
+    setBinaryPathDraft(config.customBinaryPath ?? '');
+  }, [config.customBinaryPath]);
 
   useEffect(() => {
     window.electronAPI.update.getStatus().then(setUpdateStatus).catch(() => {});
@@ -62,25 +60,29 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
     return () => { offUpdate?.(); };
   }, []);
 
-  const updateConfig = (updates: Partial<AppConfig>) => {
-    setLocalConfig((prev) => ({ ...prev, ...updates }));
-    setHasChanges(true);
+  // Settings apply immediately. The sequence guard keeps a slower earlier
+  // response from overwriting the newest configuration in the UI.
+  const applyConfig = (updates: Partial<AppConfig>) => {
+    const seq = ++applySeq.current;
+    window.electronAPI.app.setConfig(updates)
+      .then((saved) => {
+        if (seq === applySeq.current) onConfigChange(saved);
+      })
+      .catch((err) => {
+        console.error('Failed to update config:', err);
+      });
   };
 
-  const saveConfig = async () => {
-    setSaving(true);
-    try {
-      const saved = await window.electronAPI.app.setConfig(localConfig);
-      onConfigChange(saved);
-      setHasChanges(false);
-    } finally {
-      setSaving(false);
+  const resetConfig = () => {
+    setBinaryPathDraft('');
+    applyConfig({ ...DEFAULT_CONFIG, customBinaryPath: '' });
+  };
+
+  const commitBinaryPath = () => {
+    const next = binaryPathDraft.trim();
+    if (next !== (config.customBinaryPath ?? '')) {
+      applyConfig({ customBinaryPath: next });
     }
-  };
-
-  const restoreDefaults = () => {
-    setLocalConfig({ ...DEFAULT_CONFIG, customBinaryPath: '' });
-    setHasChanges(true);
   };
 
   const chooseBinaryPath = async () => {
@@ -94,7 +96,9 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
       filters: [{ name: t('settings.advanced.executable'), extensions: isWin ? ['exe'] : ['*'] }]
     });
     if (!result.canceled && result.filePaths[0]) {
-      updateConfig({ customBinaryPath: result.filePaths[0] });
+      const selected = result.filePaths[0];
+      setBinaryPathDraft(selected);
+      applyConfig({ customBinaryPath: selected });
     }
   };
 
@@ -126,16 +130,8 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
             <p>{t('settings.subtitle')}</p>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button className="btn btn-outline" onClick={restoreDefaults} disabled={saving}>
-              {t('settings.restoreDefaults')}
-            </button>
-            <button className="btn btn-primary" onClick={saveConfig} disabled={!hasChanges || saving}>
-              {saving ? (
-                <>
-                  <span className="spinner" style={{ width: '14px', height: '14px', borderWidth: '2px' }} />
-                  {t('common.saving')}
-                </>
-              ) : t('common.saveChanges')}
+            <button className="btn btn-outline" onClick={resetConfig}>
+              {t('settings.reset')}
             </button>
           </div>
         </div>
@@ -165,8 +161,8 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
               <label className="toggle-switch">
                 <input
                   type="checkbox"
-                  checked={localConfig.launchOnStartup}
-                  onChange={(e) => updateConfig({ launchOnStartup: e.target.checked })}
+                  checked={config.launchOnStartup}
+                  onChange={(e) => applyConfig({ launchOnStartup: e.target.checked })}
                 />
                 <span className="toggle-slider" />
               </label>
@@ -180,8 +176,8 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
               <label className="toggle-switch">
                 <input
                   type="checkbox"
-                  checked={localConfig.closeToTray}
-                  onChange={(e) => updateConfig({ closeToTray: e.target.checked })}
+                  checked={config.closeToTray}
+                  onChange={(e) => applyConfig({ closeToTray: e.target.checked })}
                 />
                 <span className="toggle-slider" />
               </label>
@@ -194,8 +190,8 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
               </div>
               <SelectDropdown
                 options={detectedAgents}
-                value={localConfig.defaultAgent || DEFAULT_CONFIG.defaultAgent}
-                onChange={(v) => updateConfig({ defaultAgent: v })}
+                value={config.defaultAgent || DEFAULT_CONFIG.defaultAgent}
+                onChange={(v) => applyConfig({ defaultAgent: v })}
                 align="right"
                 formatLabel={(value) => value === ALL_AGENTS ? t('common.allAgents') : value}
               />
@@ -208,8 +204,8 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
               </div>
               <SelectDropdown
                 options={LANGUAGE_OPTIONS.map((option) => option.value)}
-                value={localConfig.language}
-                onChange={(v) => updateConfig({ language: v as AppConfig['language'] })}
+                value={config.language}
+                onChange={(v) => applyConfig({ language: v as AppConfig['language'] })}
                 align="right"
                 formatLabel={(value) => getLanguageLabel(value as AppConfig['language'])}
               />
@@ -228,8 +224,8 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
               </div>
               <SelectDropdown
                 options={['system', 'dark', 'light']}
-                value={localConfig.theme}
-                onChange={(v) => updateConfig({ theme: v as AppConfig['theme'] })}
+                value={config.theme}
+                onChange={(v) => applyConfig({ theme: v as AppConfig['theme'] })}
                 align="right"
                 formatLabel={(value) => {
                   switch (value) {
@@ -279,8 +275,8 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
               <label className="toggle-switch">
                 <input
                   type="checkbox"
-                  checked={localConfig.autoCheckUpdates}
-                  onChange={(e) => updateConfig({ autoCheckUpdates: e.target.checked })}
+                  checked={config.autoCheckUpdates}
+                  onChange={(e) => applyConfig({ autoCheckUpdates: e.target.checked })}
                 />
                 <span className="toggle-slider" />
               </label>
@@ -364,8 +360,12 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
                     type="text"
                     className="form-input"
                     placeholder={t('settings.advanced.customPathPlaceholder')}
-                    value={localConfig.customBinaryPath || ''}
-                    onChange={(e) => updateConfig({ customBinaryPath: e.target.value })}
+                    value={binaryPathDraft}
+                    onChange={(e) => setBinaryPathDraft(e.target.value)}
+                    onBlur={commitBinaryPath}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
                   />
                   <button className="btn btn-secondary" onClick={chooseBinaryPath}>
                     {t('common.browse')}
