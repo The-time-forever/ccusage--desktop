@@ -1,6 +1,6 @@
 {
 	"name": "ccusage-desktop",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "ccusage Desktop Application - Analyze coding agent CLI token usage and costs",
 	"main": "dist/main/main.js",
 	"author": {
