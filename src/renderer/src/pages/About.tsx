@@ -22,10 +22,8 @@ export default function About() {
 
   const links = [
     { label: t('about.links.documentation'), url: 'https://ccusage.com/guide/' },
-    { label: t('about.links.github'), url: 'https://github.com/ccusage/ccusage' },
-    { label: t('about.links.issues'), url: 'https://github.com/ccusage/ccusage/issues' },
-    { label: t('about.links.community'), url: 'https://github.com/ccusage/ccusage/discussions' },
-    { label: t('about.links.sponsor'), url: 'https://github.com/sponsors/ryoppippi' }
+    { label: t('about.links.github'), url: 'https://github.com/The-time-forever/ccusage--desktop' },
+    { label: t('about.links.issues'), url: 'https://github.com/The-time-forever/ccusage--desktop/issues' }
   ];
 
   return (
@@ -68,8 +66,7 @@ export default function About() {
             border: '1px solid var(--border-color)',
             fontSize: '13px',
             lineHeight: 1.7,
-            color: 'var(--text-secondary)',
-            textAlign: 'left'
+            color: 'var(--text-secondary)'
           }}>
             {t('about.description')}
           </div>
