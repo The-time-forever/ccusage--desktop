@@ -519,11 +519,13 @@ h4 {
 .json-toggle-row {
   display: flex;
   align-items: center;
-  gap: 16px;
+  justify-content: center;
+  gap: 24px;
   width: 100%;
-  padding: 10px 14px;
-  background-color: var(--bg-secondary);
-  border-radius: var(--border-radius-sm);
+  min-height: 38px;
+  padding: 0;
+  background: none;
+  border-radius: 0;
 }
 
 .json-toggle-info h4 {
@@ -868,6 +870,27 @@ h4 {
 
 .toggle-switch input:checked + .toggle-slider::before {
   transform: translateX(20px);
+}
+
+/* Compact variant for the inline report option next to 13px labels. */
+.json-toggle-row .toggle-switch {
+  width: 38px;
+  height: 22px;
+}
+
+.json-toggle-row .toggle-slider {
+  border-radius: 22px;
+}
+
+.json-toggle-row .toggle-slider::before {
+  width: 16px;
+  height: 16px;
+  left: 3px;
+  bottom: 3px;
+}
+
+.json-toggle-row .toggle-switch input:checked + .toggle-slider::before {
+  transform: translateX(16px);
 }
 
 /* ========================================
