@@ -1,9 +1,11 @@
+import type { Language } from './types';
+
 export const APP_NAME = 'ccusage';
 export const APP_ID = 'com.ccusage.desktop';
 export const ALL_AGENTS = 'all';
 export const DEFAULT_CONFIG = {
   theme: 'system' as const,
-  language: 'en',
+  language: 'en' as Language,
   autoCheckUpdates: true,
   closeToTray: true,
   launchOnStartup: false,

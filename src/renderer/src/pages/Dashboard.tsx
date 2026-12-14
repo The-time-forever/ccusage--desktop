@@ -18,6 +18,7 @@ import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
 import HeatMapChart from '@renderer/components/charts/HeatMapChart';
 import SelectDropdown from '@renderer/components/SelectDropdown';
+import { useI18n } from '@renderer/i18n';
 
 interface DashboardProps {
   config: AppConfig;
@@ -27,21 +28,22 @@ type ChartView = 'trend' | 'model';
 
 const GRANULARITIES: Granularity[] = ['daily', 'weekly', 'monthly'];
 
-const GRANULARITY_LABELS: Record<Granularity, string> = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-};
-
 /** Fixed sliding window for the Heat Map: last 12 months (365 days). */
 const HEATMAP_WINDOW_DAYS = 365;
 
 export default function Dashboard({ config }: DashboardProps) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [cliVersion, setCliVersion] = useState('unknown');
   const [quickAgent, setQuickAgent] = useState(config.defaultAgent || ALL_AGENTS);
   const [granularity, setGranularity] = useState<Granularity>('daily');
   const [chartView, setChartView] = useState<ChartView>('trend');
+
+  const granularityLabels: Record<Granularity, string> = {
+    daily: t('dashboard.granularity.daily'),
+    weekly: t('dashboard.granularity.weekly'),
+    monthly: t('dashboard.granularity.monthly'),
+  };
 
   // Sliding window for Trend/Bar charts: compute the --since date from the
   // selected granularity.
@@ -153,11 +155,11 @@ export default function Dashboard({ config }: DashboardProps) {
   // Window label for stats display, e.g. "Last 30 days"
   const windowLabel = useMemo(() => {
     switch (granularity) {
-      case 'daily': return 'Last 30 days';
-      case 'weekly': return 'Last 26 weeks';
-      case 'monthly': return 'Last 12 months';
+      case 'daily': return t('dashboard.window.daily');
+      case 'weekly': return t('dashboard.window.weekly');
+      case 'monthly': return t('dashboard.window.monthly');
     }
-  }, [granularity]);
+  }, [granularity, t]);
 
   // Convert AggregatedEntry[] back to a shape the chart components accept.
   // The chart components only read `date`, `totalTokens`, `totalCost`,
@@ -178,47 +180,49 @@ export default function Dashboard({ config }: DashboardProps) {
   return (
     <>
       <div className="content-header">
-        <h1>Dashboard</h1>
-        <p>Overview of your AI coding agent usage and costs</p>
+        <h1>{t('dashboard.title')}</h1>
+        <p>{t('dashboard.subtitle')}</p>
       </div>
       <div className="content-body">
         {/* Stats row */}
         <div className="stats-grid">
           <div className="stat-card">
-            <div className="stat-label">Total Cost</div>
+            <div className="stat-label">{t('dashboard.totalCost')}</div>
             <div className="stat-value">{formatCost(windowTotals.totalCost)}</div>
             <div className="stat-change">{windowLabel}</div>
           </div>
           <div className="stat-card">
-            <div className="stat-label">Total Tokens</div>
+            <div className="stat-label">{t('dashboard.totalTokens')}</div>
             <div className="stat-value">{formatNumber(windowTotals.totalTokens)}</div>
             <div className="stat-change">{windowLabel}</div>
           </div>
           <div className="stat-card">
-            <div className="stat-label">Data Points</div>
+            <div className="stat-label">{t('dashboard.dataPoints')}</div>
             <div className="stat-value">{aggregated.length}</div>
-            <div className="stat-change">{GRANULARITY_LABELS[granularity]}</div>
+            <div className="stat-change">{granularityLabels[granularity]}</div>
           </div>
           <div className="stat-card">
-            <div className="stat-label">CLI Version</div>
+            <div className="stat-label">{t('dashboard.cliVersion')}</div>
             <div className="stat-value" style={{ fontSize: '18px' }}>{cliVersion}</div>
-            <div className="stat-change">Agent: {quickAgent === ALL_AGENTS ? 'All Agents' : quickAgent}</div>
+            <div className="stat-change">
+              {t('dashboard.agent', { agent: quickAgent === ALL_AGENTS ? t('common.allAgents') : quickAgent })}
+            </div>
           </div>
         </div>
 
         {/* Granularity + refresh controls */}
         <div className="card">
           <div className="card-header">
-            <div className="card-title">Usage Overview</div>
+            <div className="card-title">{t('dashboard.usageOverview')}</div>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
               {lastUpdatedLabel && (
-                <span className="cache-timestamp">Updated {lastUpdatedLabel}</span>
+                <span className="cache-timestamp">{t('common.updated', { time: lastUpdatedLabel })}</span>
               )}
               <button
                 className="btn btn-outline btn-sm"
                 onClick={refresh}
                 disabled={loading}
-                title="Refresh data"
+                title={t('dashboard.refreshData')}
               >
                 {loading ? (
                   <span className="spinner" style={{ width: '14px', height: '14px', borderWidth: '2px' }} />
@@ -228,13 +232,14 @@ export default function Dashboard({ config }: DashboardProps) {
                     <path d="M21 3v6h-6" />
                   </svg>
                 )}
-                Refresh
+                {t('common.refresh')}
               </button>
               <SelectDropdown
                 options={detectedAgents}
                 value={quickAgent}
                 onChange={setQuickAgent}
                 align="right"
+                formatLabel={(value) => value === ALL_AGENTS ? t('common.allAgents') : value}
               />
             </div>
           </div>
@@ -249,7 +254,7 @@ export default function Dashboard({ config }: DashboardProps) {
                 className={`granularity-tab ${granularity === g ? 'active' : ''}`}
                 onClick={() => setGranularity(g)}
               >
-                {GRANULARITY_LABELS[g]}
+                {granularityLabels[g]}
               </button>
             ))}
           </div>
@@ -266,11 +271,8 @@ export default function Dashboard({ config }: DashboardProps) {
                   <path d="M7 14l3-4 3 3 5-7" />
                 </svg>
               </div>
-              <h3>No data found</h3>
-              <p>
-                Ensure the ccusage CLI binary is properly installed and agent data exists on your system.
-                Check Settings to configure the binary path.
-              </p>
+              <h3>{t('dashboard.noData.title')}</h3>
+              <p>{t('dashboard.noData.body')}</p>
             </div>
           ) : (
             <div>
@@ -280,13 +282,13 @@ export default function Dashboard({ config }: DashboardProps) {
                   className={`chart-view-tab ${chartView === 'trend' ? 'active' : ''}`}
                   onClick={() => setChartView('trend')}
                 >
-                  Trend
+                  {t('dashboard.trend')}
                 </button>
                 <button
                   className={`chart-view-tab ${chartView === 'model' ? 'active' : ''}`}
                   onClick={() => setChartView('model')}
                 >
-                  By Model
+                  {t('dashboard.byModel')}
                 </button>
               </div>
 
@@ -305,7 +307,7 @@ export default function Dashboard({ config }: DashboardProps) {
                   <BarChart
                     entries={chartEntries}
                     height={360}
-                    title={`${GRANULARITY_LABELS[granularity]} Token Usage by Model`}
+                    title={t('chart.tokenUsageByModel', { granularity: granularityLabels[granularity] })}
                     fromDate={sinceDate}
                     toDate={toDate}
                     granularity={granularity}
@@ -319,16 +321,16 @@ export default function Dashboard({ config }: DashboardProps) {
         {/* Token Density Heat Map — independent card, fixed 12-month window */}
         <div className="card">
           <div className="card-header">
-            <div className="card-title">Token Density Heat Map</div>
+            <div className="card-title">{t('dashboard.heatmap.title')}</div>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
               {heatmapLastUpdatedLabel && (
-                <span className="cache-timestamp">Updated {heatmapLastUpdatedLabel}</span>
+                <span className="cache-timestamp">{t('common.updated', { time: heatmapLastUpdatedLabel })}</span>
               )}
               <button
                 className="btn btn-outline btn-sm"
                 onClick={refreshHeatmap}
                 disabled={heatmapLoading}
-                title="Refresh heat map data"
+                title={t('dashboard.heatmap.refresh')}
               >
                 {heatmapLoading ? (
                   <span className="spinner" style={{ width: '14px', height: '14px', borderWidth: '2px' }} />
@@ -338,12 +340,12 @@ export default function Dashboard({ config }: DashboardProps) {
                     <path d="M21 3v6h-6" />
                   </svg>
                 )}
-                Refresh
+                {t('common.refresh')}
               </button>
               <div style={{ textAlign: 'right', marginLeft: '8px' }}>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Last 12 months</span>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('dashboard.heatmap.last12Months')}</span>
                 <br />
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', opacity: 0.7 }}>All agents</span>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)', opacity: 0.7 }}>{t('dashboard.heatmap.allAgents')}</span>
               </div>
             </div>
           </div>
@@ -361,14 +363,14 @@ export default function Dashboard({ config }: DashboardProps) {
                   <rect x="14" y="14" width="7" height="7" rx="1" />
                 </svg>
               </div>
-              <h3>Load heat map data</h3>
-              <p>Click Refresh to fetch the last 12 months of usage data across all agents.</p>
+              <h3>{t('dashboard.heatmap.loadTitle')}</h3>
+              <p>{t('dashboard.heatmap.loadBody')}</p>
               <button
                 className="btn btn-outline btn-sm"
                 style={{ marginTop: '12px' }}
                 onClick={refreshHeatmap}
               >
-                Load Data
+                {t('common.loadData')}
               </button>
             </div>
           ) : heatmapEntries.length === 0 ? (
@@ -379,8 +381,8 @@ export default function Dashboard({ config }: DashboardProps) {
                   <path d="M7 14l3-4 3 3 5-7" />
                 </svg>
               </div>
-              <h3>No heat map data</h3>
-              <p>No usage data found in the last 12 months across all agents.</p>
+              <h3>{t('dashboard.heatmap.noDataTitle')}</h3>
+              <p>{t('dashboard.heatmap.noDataBody')}</p>
             </div>
           ) : (
             <HeatMapChart
@@ -395,23 +397,23 @@ export default function Dashboard({ config }: DashboardProps) {
         {/* Quick actions */}
         <div className="card">
           <div className="card-header">
-            <div className="card-title">Quick Actions</div>
+            <div className="card-title">{t('dashboard.quickActions')}</div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
             <button className="btn btn-secondary" onClick={() => navigate('/reports')}>
-              Generate Report
+              {t('dashboard.generateReport')}
             </button>
             <button className="btn btn-secondary" onClick={() => navigate('/agents')}>
-              Manage Agents
+              {t('dashboard.manageAgents')}
             </button>
             <button className="btn btn-secondary" onClick={() => navigate('/settings')}>
-              Configure App
+              {t('dashboard.configureApp')}
             </button>
             <button
               className="btn btn-secondary"
               onClick={() => window.electronAPI.app.openExternal('https://ccusage.com/guide/getting-started')}
             >
-              Documentation
+              {t('common.documentation')}
             </button>
           </div>
         </div>

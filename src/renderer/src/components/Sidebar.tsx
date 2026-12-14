@@ -1,8 +1,10 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
+import { useI18n } from '@renderer/i18n';
 
 export default function Sidebar() {
   const location = useLocation();
+  const { t } = useI18n();
   const [appVersion, setAppVersion] = useState('');
 
   useEffect(() => {
@@ -14,7 +16,7 @@ export default function Sidebar() {
   const navItems = [
     {
       path: '/',
-      label: 'Dashboard',
+      label: t('nav.dashboard'),
       icon: (
         <svg viewBox="0 0 24 24">
           <rect x="3" y="3" width="7" height="9" rx="1" />
@@ -26,7 +28,7 @@ export default function Sidebar() {
     },
     {
       path: '/reports',
-      label: 'Reports',
+      label: t('nav.reports'),
       icon: (
         <svg viewBox="0 0 24 24">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8" />
@@ -35,7 +37,7 @@ export default function Sidebar() {
     },
     {
       path: '/agents',
-      label: 'Agents',
+      label: t('nav.agents'),
       icon: (
         <svg viewBox="0 0 24 24">
           <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75" />
@@ -44,7 +46,7 @@ export default function Sidebar() {
     },
     {
       path: '/settings',
-      label: 'Settings',
+      label: t('nav.settings'),
       icon: (
         <svg viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="3" />
@@ -54,7 +56,7 @@ export default function Sidebar() {
     },
     {
       path: '/about',
-      label: 'About',
+      label: t('nav.about'),
       icon: (
         <svg viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="10" />

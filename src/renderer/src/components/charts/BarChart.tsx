@@ -7,6 +7,7 @@ import {
   type Granularity,
 } from '@renderer/utils/chart-helpers';
 import { FONT_DISPLAY } from '@renderer/utils/typography';
+import { useI18n } from '@renderer/i18n';
 
 interface BarChartProps {
   entries: DayEntry[];
@@ -29,12 +30,15 @@ const TOP_N = 6;
 export default function BarChart({
   entries,
   height = 300,
-  title = 'Daily Token Usage by Model',
+  title,
   fromDate,
   toDate,
   granularity = 'daily',
 }: BarChartProps) {
+  const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
+  const displayTitle = title ?? t('chart.dailyTokenUsageByModel');
+  const otherLabel = t('chart.other');
 
   const fullRange = useMemo(
     () => (fromDate && toDate ? generateDateRange(fromDate, toDate, granularity) : undefined),
@@ -69,22 +73,22 @@ export default function BarChart({
     );
     return [
       ...series.filter((s) => topNames.has(s.name)),
-      { name: 'Other', data: otherSum },
+      { name: otherLabel, data: otherSum },
     ];
-  }, [series, topModels, hasMore, showAll, dates]);
+  }, [series, topModels, hasMore, showAll, dates, otherLabel]);
 
   const otherTotal = otherModels.reduce((s, [, v]) => s + v, 0);
   const legendItems: Array<[string, number]> = showAll
     ? modelTotals
     : otherModels.length > 0
-      ? [...topModels, ['Other', otherTotal]]
+      ? [...topModels, [otherLabel, otherTotal]]
       : topModels;
 
   const option = useMemo(() => {
     if (dates.length === 0 || visibleSeries.length === 0) {
       return {
         title: {
-          text: 'No data for comparison',
+          text: t('chart.noDataComparison'),
           left: 'center',
           top: 'middle',
           textStyle: { color: '#9B9690', fontSize: 13, fontWeight: 'normal', fontFamily: FONT_DISPLAY },
@@ -136,7 +140,7 @@ export default function BarChart({
       },
       yAxis: {
         type: 'value',
-        name: 'Tokens',
+        name: t('chart.tokens'),
         nameTextStyle: { color: '#9B9690', fontSize: 11, fontFamily: FONT_DISPLAY },
         axisLabel: {
           color: '#9B9690',
@@ -160,12 +164,12 @@ export default function BarChart({
         data: s.data,
         emphasis: { focus: 'series' },
         itemStyle: {
-          color: s.name === 'Other' ? '#C5C0B8' : MODEL_COLORS[i % MODEL_COLORS.length],
+          color: s.name === otherLabel ? '#C5C0B8' : MODEL_COLORS[i % MODEL_COLORS.length],
           borderRadius: i === visibleSeries.length - 1 ? [4, 4, 0, 0] : [0, 0, 0, 0],
         },
       })),
     };
-  }, [dates, visibleSeries]);
+  }, [dates, visibleSeries, otherLabel, t]);
 
   return (
     <div>
@@ -179,7 +183,7 @@ export default function BarChart({
           marginBottom: 8,
         }}
       >
-        {title}
+        {displayTitle}
       </div>
 
       {/* Legend — its own row, flex-wrap, never overlaps the title */}
@@ -193,7 +197,7 @@ export default function BarChart({
         }}
       >
         {legendItems.map(([name, val], i) => {
-          const color = name === 'Other' ? '#C5C0B8' : MODEL_COLORS[i % MODEL_COLORS.length];
+          const color = name === otherLabel ? '#C5C0B8' : MODEL_COLORS[i % MODEL_COLORS.length];
           return (
             <span
               key={name}
@@ -242,7 +246,7 @@ export default function BarChart({
               fontWeight: 500,
             }}
           >
-            {showAll ? 'Show less' : `+${modelTotals.length - TOP_N} more`}
+            {showAll ? t('common.showLess') : t('common.more', { count: modelTotals.length - TOP_N })}
           </button>
         )}
       </div>

@@ -130,6 +130,8 @@ const mockCliResult: CliExecutionResult = {
   durationMs: 18542,
 };
 
+let currentConfig: AppConfig = { ...DEFAULT_CONFIG } as AppConfig;
+
 const stub: ElectronAPI = {
   cli: {
     execute: async () => mockCliResult,
@@ -139,8 +141,11 @@ const stub: ElectronAPI = {
     getAvailableAgents: async () => ['codex', 'claude', 'opencode', 'pi', 'amp']
   },
   app: {
-    getConfig: async () => DEFAULT_CONFIG as AppConfig,
-    setConfig: async (updates: Partial<AppConfig>) => ({ ...DEFAULT_CONFIG, ...updates }) as AppConfig,
+    getConfig: async () => currentConfig,
+    setConfig: async (updates: Partial<AppConfig>) => {
+      currentConfig = { ...currentConfig, ...updates };
+      return currentConfig;
+    },
     getSystemInfo: async () => mockSystemInfo,
     openExternal: async (url: string) => { window.open(url, '_blank'); return true; },
     showItemInFolder: async () => true as boolean,

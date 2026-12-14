@@ -10,7 +10,7 @@
  * data surviving a binary upgrade. Users trigger refresh explicitly via the
  * update button.
  */
-import type { CliExecutionResult, ReportOptions } from '@shared/types';
+import type { CliExecutionResult, ReportOptions, Language } from '@shared/types';
 
 export interface CacheEntry {
   result: CliExecutionResult;
@@ -53,13 +53,14 @@ export function clearAll(): void {
   store.clear();
 }
 
-/** Human-readable relative time, e.g. "3 min ago". */
-export function relativeTime(timestamp: number | null): string {
+/** Localized relative time, e.g. "3 min ago" / "3分钟前". */
+export function relativeTime(timestamp: number | null, language: Language = 'en'): string {
   if (!timestamp) return '';
   const diff = Date.now() - timestamp;
-  if (diff < 5_000) return 'just now';
-  if (diff < 60_000) return `${Math.floor(diff / 1000)}s ago`;
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} min ago`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} hr ago`;
-  return new Date(timestamp).toLocaleDateString();
+  if (diff < 5_000) return language === 'zh-CN' ? '刚刚' : 'just now';
+  const formatter = new Intl.RelativeTimeFormat(language, { numeric: 'auto', style: 'short' });
+  if (diff < 60_000) return formatter.format(-Math.floor(diff / 1000), 'second');
+  if (diff < 3_600_000) return formatter.format(-Math.floor(diff / 60_000), 'minute');
+  if (diff < 86_400_000) return formatter.format(-Math.floor(diff / 3_600_000), 'hour');
+  return new Date(timestamp).toLocaleDateString(language);
 }

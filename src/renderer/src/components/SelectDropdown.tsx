@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useI18n } from '@renderer/i18n';
 
 interface SelectDropdownProps {
   options: readonly string[];
@@ -7,9 +8,12 @@ interface SelectDropdownProps {
   placeholder?: string;
   style?: React.CSSProperties;
   align?: 'left' | 'right';
+  /** Optional display mapping for raw option values (e.g. language codes). */
+  formatLabel?: (value: string) => string;
 }
 
-export default function SelectDropdown({ options, value, onChange, placeholder, style, align = 'left' }: SelectDropdownProps) {
+export default function SelectDropdown({ options, value, onChange, placeholder, style, align = 'left', formatLabel }: SelectDropdownProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -49,7 +53,9 @@ export default function SelectDropdown({ options, value, onChange, placeholder, 
         aria-haspopup="listbox"
         aria-expanded={open}
       >
-        <span className="select-trigger-value">{value || placeholder || 'Select…'}</span>
+        <span className="select-trigger-value">
+          {value ? (formatLabel ? formatLabel(value) : value) : (placeholder || t('common.select'))}
+        </span>
       </button>
 
       {open && (
@@ -86,7 +92,7 @@ export default function SelectDropdown({ options, value, onChange, placeholder, 
                     </svg>
                   )}
                 </span>
-                <span className="select-option-label">{opt}</span>
+                <span className="select-option-label">{formatLabel ? formatLabel(opt) : opt}</span>
               </div>
             );
           })}

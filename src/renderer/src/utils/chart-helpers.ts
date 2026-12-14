@@ -1,4 +1,6 @@
 import type { ReportJson, DayEntry, ModelBreakdown, ModelEntry, SummaryEntry } from '@shared/report-types';
+import type { Language } from '@shared/types';
+import { getMonthShortLabels } from '@renderer/i18n/format';
 
 export interface ParsedReport {
   totals: SummaryEntry;
@@ -250,9 +252,10 @@ export interface CalendarHeatMapOptions {
   startDate?: string;
   /** Last day of the grid window (YYYY-MM-DD). Defaults to the last entry date. */
   endDate?: string;
+  /** Language used for the month labels along the top of the grid. */
+  language?: Language;
 }
 
-const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** Parse a "YYYY-MM-DD" string into a local-midnight Date (avoids UTC off-by-one). */
@@ -316,6 +319,7 @@ export function buildCalendarHeatMapData(
 
   const cells: CalendarCell[] = [];
   const weekLabels: string[] = [];
+  const monthLabels = getMonthShortLabels(options.language ?? 'en');
   let maxVal = 0;
   let lastMonthLabel = -1;
 
@@ -326,7 +330,7 @@ export function buildCalendarHeatMapData(
     // Determine month label for this column (only when the month changes)
     const monthIdx = cursor.getMonth();
     if (monthIdx !== lastMonthLabel) {
-      weekLabels[col] = MONTH_ABBR[monthIdx];
+      weekLabels[col] = monthLabels[monthIdx];
       lastMonthLabel = monthIdx;
     } else if (weekLabels[col] === undefined) {
       weekLabels[col] = '';
@@ -548,8 +552,6 @@ function mergeBreakdowns(target: ModelBreakdown[], source: ModelBreakdown[]): vo
     }
   }
 }
-
-export const CALENDAR_DAY_LABELS = DAY_LABELS;
 
 /**
  * Generate a complete date range for the given granularity.

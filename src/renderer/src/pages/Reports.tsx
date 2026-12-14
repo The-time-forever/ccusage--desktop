@@ -8,6 +8,7 @@ import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
 import SelectDropdown from '@renderer/components/SelectDropdown';
 import DatePicker from '@renderer/components/DatePicker';
+import { useI18n } from '@renderer/i18n';
 
 /**
  * Copy a string to the clipboard.
@@ -50,6 +51,7 @@ interface ReportsProps {
 type TabKey = 'output' | 'json' | 'raw-command' | 'charts';
 
 export default function Reports(_props: ReportsProps) {
+  const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const [agent, setAgent] = useState(searchParams.get('agent') || ALL_AGENTS);
   const [period, setPeriod] = useState<ReportOptions['period']>(
@@ -149,7 +151,7 @@ export default function Reports(_props: ReportsProps) {
     if (!dialogResult.canceled && dialogResult.filePath) {
       const saved = await window.electronAPI.app.saveFile(dialogResult.filePath, content);
       if (!saved) {
-        alert('Export failed. You can copy the output manually.');
+        alert(t('reports.exportFailed'));
       }
     }
   };
@@ -157,38 +159,51 @@ export default function Reports(_props: ReportsProps) {
   const hasChartData = !!parsed && parsed.allEntries.length > 0;
   const totals = parsed?.totals;
 
+  const periodLabel = (value: string): string => {
+    switch (value) {
+      case 'daily': return t('period.daily');
+      case 'weekly': return t('period.weekly');
+      case 'monthly': return t('period.monthly');
+      case 'session': return t('period.session');
+      case 'blocks': return t('period.blocks');
+      default: return value || t('reports.noPeriod');
+    }
+  };
+
   return (
     <>
       <div className="content-header">
-        <h1>Reports</h1>
-        <p>Generate detailed usage and cost reports for AI coding agents</p>
+        <h1>{t('reports.title')}</h1>
+        <p>{t('reports.subtitle')}</p>
       </div>
       <div className="content-body">
         <div className="card">
           <div className="card-header">
-            <div className="card-title">Report Options</div>
+            <div className="card-title">{t('reports.options')}</div>
           </div>
 
           <div className="form-row report-options-grid">
             <div className="form-group">
-              <label className="form-label">Agent</label>
+              <label className="form-label">{t('reports.agent')}</label>
               <SelectDropdown
                 options={detectedAgents}
                 value={agent}
                 onChange={setAgent}
+                formatLabel={(value) => value === ALL_AGENTS ? t('common.allAgents') : value}
               />
             </div>
             <div className="form-group">
-              <label className="form-label">Period</label>
+              <label className="form-label">{t('reports.period')}</label>
               <SelectDropdown
                 options={['', ...REPORT_PERIODS.map((p) => p.value)]}
                 value={period || ''}
                 onChange={(v) => setPeriod(v as ReportOptions['period'])}
-                placeholder="(None)"
+                placeholder={t('reports.noPeriod')}
+                formatLabel={periodLabel}
               />
             </div>
             <div className="form-group">
-              <label className="form-label">Since</label>
+              <label className="form-label">{t('reports.since')}</label>
               <DatePicker
                 value={since}
                 onChange={setSince}
@@ -196,7 +211,7 @@ export default function Reports(_props: ReportsProps) {
               />
             </div>
             <div className="form-group">
-              <label className="form-label">Until</label>
+              <label className="form-label">{t('reports.until')}</label>
               <DatePicker
                 value={until}
                 onChange={setUntil}
@@ -207,11 +222,11 @@ export default function Reports(_props: ReportsProps) {
 
           <div className="report-options-second-row">
             <div className="form-group" style={{ flex: '0 0 60%' }}>
-              <label className="form-label">Project Filter</label>
+              <label className="form-label">{t('reports.projectFilter')}</label>
               <input
                 type="text"
                 className="form-input"
-                placeholder="project name (optional)"
+                placeholder={t('reports.projectPlaceholder')}
                 value={project}
                 onChange={(e) => setProject(e.target.value)}
               />
@@ -219,8 +234,8 @@ export default function Reports(_props: ReportsProps) {
             <div className="form-group json-toggle-group" style={{ flex: '0 0 40%' }}>
               <div className="json-toggle-row">
                 <div className="json-toggle-info">
-                  <h4>Output as JSON</h4>
-                  <p>Machine-readable JSON format for programmatic use</p>
+                  <h4>{t('reports.jsonToggle.title')}</h4>
+                  <p>{t('reports.jsonToggle.body')}</p>
                 </div>
                 <label className="toggle-switch">
                   <input type="checkbox" checked={asJson} onChange={(e) => setAsJson(e.target.checked)} />
@@ -235,18 +250,18 @@ export default function Reports(_props: ReportsProps) {
               {loading ? (
                 <>
                   <span className="spinner" style={{ width: '14px', height: '14px', borderWidth: '2px' }} />
-                  Running...
+                  {t('reports.running')}
                 </>
               ) : (
-                'Generate Report'
+                t('reports.generate')
               )}
             </button>
             <button className="btn btn-secondary" onClick={exportOutput} disabled={!result}>
-              Export Output
+              {t('reports.exportOutput')}
             </button>
             {lastUpdatedLabel && (
               <span className="cache-timestamp" style={{ marginLeft: 'auto' }}>
-                Updated {lastUpdatedLabel}
+                {t('common.updated', { time: lastUpdatedLabel })}
               </span>
             )}
           </div>
@@ -256,12 +271,12 @@ export default function Reports(_props: ReportsProps) {
           <div className="card">
             <div className="card-header">
               <div className="card-title">
-                Command Result
+                {t('reports.commandResult')}
                 <span style={{ marginLeft: '12px' }}>
                   {result.success ? (
-                    <span className="badge badge-success">Success</span>
+                    <span className="badge badge-success">{t('reports.success')}</span>
                   ) : (
-                    <span className="badge badge-error">Failed (exit {result.exitCode})</span>
+                    <span className="badge badge-error">{t('reports.failed', { code: result.exitCode })}</span>
                   )}
                   <span className="badge badge-info" style={{ marginLeft: '6px' }}>
                     {result.durationMs}ms
@@ -273,19 +288,19 @@ export default function Reports(_props: ReportsProps) {
             <div className="tabs">
               {asJson && result.success && (
                 <button className={`tab-item ${activeTab === 'charts' ? 'active' : ''}`} onClick={() => setActiveTab('charts')}>
-                  Charts
+                  {t('reports.charts')}
                 </button>
               )}
               {asJson && result.success && (
                 <button className={`tab-item ${activeTab === 'json' ? 'active' : ''}`} onClick={() => setActiveTab('json')}>
-                  JSON View
+                  {t('reports.jsonView')}
                 </button>
               )}
               <button className={`tab-item ${activeTab === 'output' ? 'active' : ''}`} onClick={() => setActiveTab('output')}>
-                {result.stderr ? 'Output & Errors' : 'Output'}
+                {result.stderr ? t('reports.outputErrors') : t('reports.output')}
               </button>
               <button className={`tab-item ${activeTab === 'raw-command' ? 'active' : ''}`} onClick={() => setActiveTab('raw-command')}>
-                Raw Command
+                {t('reports.rawCommand')}
               </button>
             </div>
 
@@ -294,21 +309,21 @@ export default function Reports(_props: ReportsProps) {
                 {totals && (
                   <div className="stats-grid" style={{ marginBottom: '16px' }}>
                     <div className="stat-card">
-                      <div className="stat-label">Total Cost</div>
+                      <div className="stat-label">{t('reports.totalCost')}</div>
                       <div className="stat-value">{formatCost(totals.totalCost ?? 0)}</div>
                     </div>
                     <div className="stat-card">
-                      <div className="stat-label">Total Tokens</div>
+                      <div className="stat-label">{t('reports.totalTokens')}</div>
                       <div className="stat-value">{formatNumber(totals.totalTokens ?? 0)}</div>
                     </div>
                     <div className="stat-card">
-                      <div className="stat-label">Input / Output</div>
+                      <div className="stat-label">{t('reports.inputOutput')}</div>
                       <div className="stat-value" style={{ fontSize: '16px' }}>
                         {formatNumber(totals.inputTokens ?? 0)} / {formatNumber(totals.outputTokens ?? 0)}
                       </div>
                     </div>
                     <div className="stat-card">
-                      <div className="stat-label">Sessions / Models</div>
+                      <div className="stat-label">{t('reports.sessionsModels')}</div>
                       <div className="stat-value" style={{ fontSize: '16px' }}>
                         {parsed!.allEntries.length} / {parsed!.byModel.size}
                       </div>
@@ -323,8 +338,8 @@ export default function Reports(_props: ReportsProps) {
                       className={`chart-view-tab ${chartView === v ? 'active' : ''}`}
                       onClick={() => setChartView(v)}
                     >
-                      {v === 'bar' && 'Stacked Bar'}
-                      {v === 'line' && 'Trend'}
+                      {v === 'bar' && t('reports.stackedBar')}
+                      {v === 'line' && t('reports.trend')}
                     </button>
                   ))}
                 </div>
@@ -350,8 +365,8 @@ export default function Reports(_props: ReportsProps) {
                     <path d="M7 14l3-4 3 3 5-7" />
                   </svg>
                 </div>
-                <h3>No chart data available</h3>
-                <p>Enable JSON output and generate a report with data to see charts here.</p>
+                <h3>{t('reports.noChart.title')}</h3>
+                <p>{t('reports.noChart.body')}</p>
               </div>
             )}
 
@@ -370,7 +385,7 @@ export default function Reports(_props: ReportsProps) {
             {activeTab === 'output' && (
               <div>
                 <pre className={`terminal-output ${!result.success ? 'error' : ''}`}>
-                  {result.stdout + (result.stderr ? `\n\n--- STDERR ---\n${result.stderr}` : '') || '(no output)'}
+                  {result.stdout + (result.stderr ? `\n\n${t('reports.stderr')}\n${result.stderr}` : '') || t('common.noOutput')}
                 </pre>
               </div>
             )}
@@ -378,7 +393,7 @@ export default function Reports(_props: ReportsProps) {
             {activeTab === 'raw-command' && (
               <div>
                 <div className="form-help" style={{ marginBottom: '8px' }}>
-                  Copy and paste this into your terminal to run the same report:
+                  {t('reports.copyPrompt')}
                 </div>
                 <pre className="terminal-output">{getCommand()}</pre>
                 <button
@@ -386,10 +401,10 @@ export default function Reports(_props: ReportsProps) {
                   style={{ marginTop: '10px' }}
                   onClick={async () => {
                     const ok = await copyToClipboard(getCommand());
-                    if (!ok) alert('Could not copy command.');
+                    if (!ok) alert(t('reports.copyFailed'));
                   }}
                 >
-                  Copy Command
+                  {t('reports.copyCommand')}
                 </button>
               </div>
             )}
@@ -405,8 +420,8 @@ export default function Reports(_props: ReportsProps) {
                   <path d="M7 14l3-4 3 3 5-7" />
                 </svg>
               </div>
-              <h3>No report generated yet</h3>
-              <p>Click "Generate Report" above to fetch usage data. Cached results will appear instantly here on future visits.</p>
+              <h3>{t('reports.noReport.title')}</h3>
+              <p>{t('reports.noReport.body')}</p>
             </div>
           </div>
         )}

@@ -58,6 +58,12 @@ build/              electron-builder resources (icons, entitlements)
   the `ready` event.
 - **Themes.** The renderer reads `data-theme` on `<html>`: `dark` (default
   CSS), `light` (variable overrides), `system`.
+- **Localization.** All user-facing strings live in `src/shared/i18n.ts`
+  (`en` is the source of truth and `zh-CN` is a complete typed dictionary).
+  The renderer reads them through `I18nProvider` / `useI18n`; the main process
+  passes `config.language` to `MenuManager` and `TrayManager`. Add copy as a
+  translation key, never as a literal string. First launch follows
+  `app.getLocale()`.
 - **Telemetry.** The published kernel is compiled with telemetry enabled;
   `cli-bridge.ts` sets `CCUSAGE_TELEMETRY_DISABLED=1` for every child process.
   Changing that is a product decision, not a refactor.

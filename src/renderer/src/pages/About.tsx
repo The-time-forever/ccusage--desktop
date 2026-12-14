@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useI18n } from '@renderer/i18n';
 
 export default function About() {
+  const { t } = useI18n();
   const [cliVersion, setCliVersion] = useState('');
   const [appVersion, setAppVersion] = useState('');
   const [systemInfo, setSystemInfo] = useState<{ platform?: string; arch?: string }>({});
@@ -14,18 +16,18 @@ export default function About() {
   }, []);
 
   const links = [
-    { label: 'Documentation', url: 'https://ccusage.com/guide/' },
-    { label: 'GitHub Repository', url: 'https://github.com/ccusage/ccusage' },
-    { label: 'Report an Issue', url: 'https://github.com/ccusage/ccusage/issues' },
-    { label: 'Community Projects', url: 'https://github.com/ccusage/ccusage/discussions' },
-    { label: 'Sponsor', url: 'https://github.com/sponsors/ryoppippi' }
+    { label: t('about.links.documentation'), url: 'https://ccusage.com/guide/' },
+    { label: t('about.links.github'), url: 'https://github.com/ccusage/ccusage' },
+    { label: t('about.links.issues'), url: 'https://github.com/ccusage/ccusage/issues' },
+    { label: t('about.links.community'), url: 'https://github.com/ccusage/ccusage/discussions' },
+    { label: t('about.links.sponsor'), url: 'https://github.com/sponsors/ryoppippi' }
   ];
 
   return (
     <>
       <div className="content-header">
-        <h1>About ccusage</h1>
-        <p>Analyze coding agent CLI token usage and costs from local data</p>
+        <h1>{t('about.title')}</h1>
+        <p>{t('about.subtitle')}</p>
       </div>
       <div className="content-body">
         <div className="card" style={{ textAlign: 'center', padding: '40px' }}>
@@ -47,7 +49,7 @@ export default function About() {
           </div>
           <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '4px' }}>ccusage Desktop</h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '24px' }}>
-            Version {appVersion || '0.0.0'} (CLI v{cliVersion || 'unknown'})
+            {t('about.version', { version: appVersion || '0.0.0', cli: cliVersion || t('common.unknown') })}
             <br />
             {systemInfo.platform} · {systemInfo.arch}
           </p>
@@ -64,9 +66,7 @@ export default function About() {
             color: 'var(--text-secondary)',
             textAlign: 'left'
           }}>
-            ccusage is a command-line tool that analyzes token usage and costs from various AI coding
-            agent logs stored locally on your machine. This desktop application provides a graphical
-            interface for generating reports, managing adapters, and visualizing your AI coding spend.
+            {t('about.description')}
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '8px', marginBottom: '24px' }}>
@@ -82,17 +82,17 @@ export default function About() {
           </div>
 
           <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-            <p>Released under the MIT License.</p>
-            <p>© 2024 ccusage contributors.</p>
+            <p>{t('about.license')}</p>
+            <p>{t('about.copyright')}</p>
           </div>
         </div>
 
         <div className="card">
           <div className="card-header">
-            <div className="card-title">Supported Agents</div>
+            <div className="card-title">{t('about.supportedAgents.title')}</div>
           </div>
           <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginBottom: '16px' }}>
-            ccusage supports analyzing data from these AI coding agents. Click an agent to view its documentation.
+            {t('about.supportedAgents.body')}
           </p>
           <div style={{
             display: 'grid',
@@ -114,10 +114,10 @@ export default function About() {
 
         <div className="card">
           <div className="card-header">
-            <div className="card-title">Third-Party & Open Source</div>
+            <div className="card-title">{t('about.thirdParty.title')}</div>
           </div>
           <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginBottom: '12px' }}>
-            This application uses open-source components. Key dependencies:
+            {t('about.thirdParty.body')}
           </p>
           <div style={{
             display: 'grid',
@@ -125,12 +125,12 @@ export default function About() {
             gap: '8px'
           }}>
             {[
-              ['Electron', 'Desktop framework', 'https://www.electronjs.org/'],
-              ['React', 'UI library', 'https://react.dev/'],
-              ['TypeScript', 'Language', 'https://www.typescriptlang.org/'],
-              ['Vite', 'Build tool', 'https://vitejs.dev/'],
-              ['electron-builder', 'Packaging', 'https://www.electron.build/'],
-              ['electron-updater', 'Auto-updates', 'https://www.electron.build/auto-update']
+              ['Electron', t('about.dep.electron'), 'https://www.electronjs.org/'],
+              ['React', t('about.dep.react'), 'https://react.dev/'],
+              ['TypeScript', t('about.dep.typescript'), 'https://www.typescriptlang.org/'],
+              ['Vite', t('about.dep.vite'), 'https://vitejs.dev/'],
+              ['electron-builder', t('about.dep.electronBuilder'), 'https://www.electron.build/'],
+              ['electron-updater', t('about.dep.electronUpdater'), 'https://www.electron.build/auto-update']
             ].map(([name, desc, url]) => (
               <div key={name} style={{
                 padding: '10px 12px',

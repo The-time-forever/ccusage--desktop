@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AppConfig, UpdateStatus, SystemInfo } from '@shared/types';
 import { AVAILABLE_AGENTS, DEFAULT_CONFIG, ALL_AGENTS } from '@shared/constants';
+import { LANGUAGE_OPTIONS, getLanguageLabel } from '@shared/i18n';
 import SelectDropdown from '@renderer/components/SelectDropdown';
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
 import { computeSinceDate, extractDetectedAgents, parseReportJson } from '@renderer/utils/chart-helpers';
+import { useI18n } from '@renderer/i18n';
 
 interface SettingsProps {
   config: AppConfig;
@@ -13,6 +15,7 @@ interface SettingsProps {
 type TabKey = 'general' | 'appearance' | 'updates' | 'advanced';
 
 export default function Settings({ config, onConfigChange }: SettingsProps) {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<TabKey>('general');
   const [localConfig, setLocalConfig] = useState<AppConfig>(config);
   const [hasChanges, setHasChanges] = useState(false);
@@ -88,7 +91,7 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
     const isWin = systemInfo?.platform === 'win32';
     const result = await window.electronAPI.app.choosePath({
       properties: ['openFile'],
-      filters: [{ name: 'Executable', extensions: isWin ? ['exe'] : ['*'] }]
+      filters: [{ name: t('settings.advanced.executable'), extensions: isWin ? ['exe'] : ['*'] }]
     });
     if (!result.canceled && result.filePaths[0]) {
       updateConfig({ customBinaryPath: result.filePaths[0] });
@@ -108,10 +111,10 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
   };
 
   const tabs: { key: TabKey; label: string }[] = [
-    { key: 'general', label: 'General' },
-    { key: 'appearance', label: 'Appearance' },
-    { key: 'updates', label: 'Updates' },
-    { key: 'advanced', label: 'Advanced' }
+    { key: 'general', label: t('settings.tab.general') },
+    { key: 'appearance', label: t('settings.tab.appearance') },
+    { key: 'updates', label: t('settings.tab.updates') },
+    { key: 'advanced', label: t('settings.tab.advanced') }
   ];
 
   return (
@@ -119,45 +122,45 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
       <div className="content-header">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
-            <h1>Settings</h1>
-            <p>Configure ccusage desktop application behavior</p>
+            <h1>{t('settings.title')}</h1>
+            <p>{t('settings.subtitle')}</p>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-outline" onClick={resetConfig} disabled={!hasChanges || saving}>
-              Reset
+              {t('common.reset')}
             </button>
             <button className="btn btn-primary" onClick={saveConfig} disabled={!hasChanges || saving}>
               {saving ? (
                 <>
                   <span className="spinner" style={{ width: '14px', height: '14px', borderWidth: '2px' }} />
-                  Saving...
+                  {t('common.saving')}
                 </>
-              ) : 'Save Changes'}
+              ) : t('common.saveChanges')}
             </button>
           </div>
         </div>
       </div>
       <div className="content-body">
         <div className="tabs" style={{ marginTop: 0 }}>
-          {tabs.map((t) => (
+          {tabs.map((tab) => (
             <button
-              key={t.key}
-              className={`tab-item ${activeTab === t.key ? 'active' : ''}`}
-              onClick={() => setActiveTab(t.key)}
+              key={tab.key}
+              className={`tab-item ${activeTab === tab.key ? 'active' : ''}`}
+              onClick={() => setActiveTab(tab.key)}
             >
-              {t.label}
+              {tab.label}
             </button>
           ))}
         </div>
 
         {activeTab === 'general' && (
           <div className="card">
-            <div className="card-title" style={{ marginBottom: '16px' }}>General Settings</div>
+            <div className="card-title" style={{ marginBottom: '16px' }}>{t('settings.general.title')}</div>
 
             <div className="setting-row">
               <div className="setting-info">
-                <h4>Launch on Startup</h4>
-                <p>Automatically open ccusage when you log in to your computer</p>
+                <h4>{t('settings.launchOnStartup.title')}</h4>
+                <p>{t('settings.launchOnStartup.body')}</p>
               </div>
               <label className="toggle-switch">
                 <input
@@ -171,8 +174,8 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
 
             <div className="setting-row">
               <div className="setting-info">
-                <h4>Close to Tray</h4>
-                <p>Keep running in the background when window is closed</p>
+                <h4>{t('settings.closeToTray.title')}</h4>
+                <p>{t('settings.closeToTray.body')}</p>
               </div>
               <label className="toggle-switch">
                 <input
@@ -186,27 +189,29 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
 
             <div className="setting-row">
               <div className="setting-info">
-                <h4>Default Agent</h4>
-                <p>Agent used for quick reports and dashboard overview</p>
+                <h4>{t('settings.defaultAgent.title')}</h4>
+                <p>{t('settings.defaultAgent.body')}</p>
               </div>
               <SelectDropdown
                 options={detectedAgents}
                 value={localConfig.defaultAgent || DEFAULT_CONFIG.defaultAgent}
                 onChange={(v) => updateConfig({ defaultAgent: v })}
                 align="right"
+                formatLabel={(value) => value === ALL_AGENTS ? t('common.allAgents') : value}
               />
             </div>
 
             <div className="setting-row">
               <div className="setting-info">
-                <h4>Language</h4>
-                <p>Application display language</p>
+                <h4>{t('settings.language.title')}</h4>
+                <p>{t('settings.language.body')}</p>
               </div>
               <SelectDropdown
-                options={['en', 'zh-CN', 'ja']}
+                options={LANGUAGE_OPTIONS.map((option) => option.value)}
                 value={localConfig.language}
-                onChange={(v) => updateConfig({ language: v })}
+                onChange={(v) => updateConfig({ language: v as AppConfig['language'] })}
                 align="right"
+                formatLabel={(value) => getLanguageLabel(value as AppConfig['language'])}
               />
             </div>
           </div>
@@ -214,25 +219,33 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
 
         {activeTab === 'appearance' && (
           <div className="card">
-            <div className="card-title" style={{ marginBottom: '16px' }}>Appearance</div>
+            <div className="card-title" style={{ marginBottom: '16px' }}>{t('settings.appearance.title')}</div>
 
             <div className="setting-row">
               <div className="setting-info">
-                <h4>Theme</h4>
-                <p>Choose between light, dark, or system theme</p>
+                <h4>{t('settings.theme.title')}</h4>
+                <p>{t('settings.theme.body')}</p>
               </div>
               <SelectDropdown
                 options={['system', 'dark', 'light']}
                 value={localConfig.theme}
                 onChange={(v) => updateConfig({ theme: v as AppConfig['theme'] })}
                 align="right"
+                formatLabel={(value) => {
+                  switch (value) {
+                    case 'system': return t('settings.theme.system');
+                    case 'dark': return t('settings.theme.dark');
+                    case 'light': return t('settings.theme.light');
+                    default: return value;
+                  }
+                }}
               />
             </div>
 
             <div className="setting-row" style={{ borderBottom: 'none' }}>
               <div className="setting-info">
-                <h4>Preview</h4>
-                <p>Current theme preview with UI sample</p>
+                <h4>{t('settings.preview.title')}</h4>
+                <p>{t('settings.preview.body')}</p>
               </div>
             </div>
             <div style={{
@@ -244,24 +257,24 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
               borderRadius: 'var(--border-radius)',
               border: '1px solid var(--border-color)'
             }}>
-              <button className="btn btn-primary btn-sm">Primary</button>
-              <button className="btn btn-secondary btn-sm">Secondary</button>
-              <button className="btn btn-outline btn-sm">Outline</button>
-              <span className="badge badge-success">Success</span>
-              <span className="badge badge-error">Error</span>
-              <span className="badge badge-info">Info</span>
+              <button className="btn btn-primary btn-sm">{t('settings.preview.primary')}</button>
+              <button className="btn btn-secondary btn-sm">{t('settings.preview.secondary')}</button>
+              <button className="btn btn-outline btn-sm">{t('settings.preview.outline')}</button>
+              <span className="badge badge-success">{t('settings.preview.success')}</span>
+              <span className="badge badge-error">{t('settings.preview.error')}</span>
+              <span className="badge badge-info">{t('settings.preview.info')}</span>
             </div>
           </div>
         )}
 
         {activeTab === 'updates' && (
           <div className="card">
-            <div className="card-title" style={{ marginBottom: '16px' }}>Updates</div>
+            <div className="card-title" style={{ marginBottom: '16px' }}>{t('settings.updates.title')}</div>
 
             <div className="setting-row">
               <div className="setting-info">
-                <h4>Auto Check for Updates</h4>
-                <p>Automatically check for new versions on app launch</p>
+                <h4>{t('settings.autoCheck.title')}</h4>
+                <p>{t('settings.autoCheck.body')}</p>
               </div>
               <label className="toggle-switch">
                 <input
@@ -275,28 +288,28 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
 
             <div className="setting-row">
               <div className="setting-info">
-                <h4>Application Version</h4>
+                <h4>{t('settings.appVersion.title')}</h4>
                 <p>
-                  Installed: v{systemInfo?.appVersion || '0.0.0'}
+                  {t('common.installedVersion', { version: systemInfo?.appVersion || '0.0.0' })}
                   {updateStatus?.latestVersion && updateStatus.latestVersion !== systemInfo?.appVersion && (
-                    <> · Latest: v{updateStatus.latestVersion}</>
+                    <> · {t('common.latestVersion', { version: updateStatus.latestVersion })}</>
                   )}
                 </p>
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 {updateStatus?.available && !updateStatus.downloading && !updateStatus.downloaded && (
                   <button className="btn btn-primary btn-sm" onClick={downloadUpdate}>
-                    Download Update
+                    {t('common.downloadUpdate')}
                   </button>
                 )}
                 {updateStatus?.downloading && (
                   <span className="badge badge-info" style={{ height: '32px', padding: '0 12px', alignItems: 'center', display: 'inline-flex' }}>
-                    Downloading {Math.round(updateStatus.downloadProgress)}%
+                    {t('common.downloading', { percent: Math.round(updateStatus.downloadProgress) })}
                   </span>
                 )}
                 {updateStatus?.downloaded && (
                   <button className="btn btn-primary btn-sm" onClick={installUpdate}>
-                    Install & Restart
+                    {t('common.installRestart')}
                   </button>
                 )}
                 <button
@@ -307,18 +320,18 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
                   {updateStatus?.checking ? (
                     <>
                       <span className="spinner" style={{ width: '12px', height: '12px', borderWidth: '2px' }} />
-                      Checking...
+                      {t('common.checking')}
                     </>
-                  ) : 'Check Now'}
+                  ) : t('common.checkNow')}
                 </button>
               </div>
             </div>
 
             <div className="setting-row" style={{ borderBottom: 'none' }}>
               <div className="setting-info">
-                <h4>CLI Version</h4>
+                <h4>{t('settings.cliVersion.title')}</h4>
                 <p>
-                  Installed: {updateStatus?.cliVersion || cliVersion || 'unknown'}
+                  {t('settings.cliVersion.installed', { version: updateStatus?.cliVersion || cliVersion || t('common.unknown') })}
                 </p>
               </div>
             </div>
@@ -342,43 +355,43 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
         {activeTab === 'advanced' && (
           <>
             <div className="card">
-              <div className="card-title" style={{ marginBottom: '16px' }}>CLI Binary</div>
+              <div className="card-title" style={{ marginBottom: '16px' }}>{t('settings.advanced.cliBinary')}</div>
 
               <div className="form-group">
-                <label className="form-label">Custom Binary Path (optional)</label>
+                <label className="form-label">{t('settings.advanced.customPath')}</label>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <input
                     type="text"
                     className="form-input"
-                    placeholder="Path to ccusage native binary"
+                    placeholder={t('settings.advanced.customPathPlaceholder')}
                     value={localConfig.customBinaryPath || ''}
                     onChange={(e) => updateConfig({ customBinaryPath: e.target.value })}
                   />
                   <button className="btn btn-secondary" onClick={chooseBinaryPath}>
-                    Browse
+                    {t('common.browse')}
                   </button>
                 </div>
                 <div className="form-help">
-                  Leave empty to use the bundled binary. Current resolved path:
+                  {t('settings.advanced.binaryHelp')}
                   <code style={{ display: 'block', marginTop: '4px', padding: '4px 8px', backgroundColor: 'var(--bg-tertiary)', borderRadius: '4px' }}>
-                    {cliPath || '(not found)'}
+                    {cliPath || t('common.notFound')}
                   </code>
                 </div>
               </div>
             </div>
 
             <div className="card">
-              <div className="card-title" style={{ marginBottom: '16px' }}>System Information</div>
+              <div className="card-title" style={{ marginBottom: '16px' }}>{t('settings.advanced.systemInfo')}</div>
               <div style={{ display: 'grid', gap: '8px' }}>
                 {[
-                  ['Platform', systemInfo?.platform || '—'],
-                  ['Architecture', systemInfo?.arch || '—'],
-                  ['OS Version', systemInfo?.version || '—'],
-                  ['Electron', systemInfo?.electronVersion || '—'],
-                  ['Node.js', systemInfo?.nodeVersion || '—'],
-                  ['App Version', systemInfo?.appVersion || '—'],
-                  ['Home Dir', systemInfo?.homeDir || '—'],
-                  ['App Data', systemInfo?.appDataDir || '—']
+                  [t('settings.systemInfo.platform'), systemInfo?.platform || '—'],
+                  [t('settings.systemInfo.architecture'), systemInfo?.arch || '—'],
+                  [t('settings.systemInfo.osVersion'), systemInfo?.version || '—'],
+                  [t('settings.systemInfo.electron'), systemInfo?.electronVersion || '—'],
+                  [t('settings.systemInfo.node'), systemInfo?.nodeVersion || '—'],
+                  [t('settings.systemInfo.appVersion'), systemInfo?.appVersion || '—'],
+                  [t('settings.systemInfo.homeDir'), systemInfo?.homeDir || '—'],
+                  [t('settings.systemInfo.appData'), systemInfo?.appDataDir || '—']
                 ].map(([label, value]) => (
                   <div key={label} style={{
                     display: 'flex',
@@ -401,13 +414,13 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
                   className="btn btn-outline btn-sm"
                   onClick={() => window.electronAPI.app.showItemInFolder('config')}
                 >
-                  Show Config File
+                  {t('settings.advanced.showConfig')}
                 </button>
                 <button
                   className="btn btn-outline btn-sm"
                   onClick={() => systemInfo && window.electronAPI.app.openPath(systemInfo.appDataDir)}
                 >
-                  Open App Data
+                  {t('settings.advanced.openAppData')}
                 </button>
               </div>
             </div>

@@ -1,12 +1,24 @@
 import { Menu, app, shell, BrowserWindow } from 'electron';
 import type { BaseWindow, MenuItem, MenuItemConstructorOptions } from 'electron';
 import { APP_NAME } from '../shared/constants';
+import { translate, type TranslationKey, type TranslationParams } from '../shared/i18n';
+import type { Language } from '../shared/types';
 
 export class MenuManager {
   private isDev: boolean;
+  private language: Language;
 
-  constructor() {
+  constructor(language: Language = 'en') {
     this.isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+    this.language = language;
+  }
+
+  public setLanguage(language: Language): void {
+    this.language = language;
+  }
+
+  private t(key: TranslationKey, params?: TranslationParams): string {
+    return translate(this.language, key, params);
   }
 
   public buildMenu(): Menu {
@@ -31,54 +43,54 @@ export class MenuManager {
     return {
       label: APP_NAME,
       submenu: [
-        { role: 'about', label: `About ${APP_NAME}` },
+        { role: 'about', label: this.t('menu.about', { app: APP_NAME }) },
         { type: 'separator' },
         {
-          label: 'Preferences...',
+          label: this.t('menu.preferences'),
           accelerator: 'CmdOrCtrl+,',
           click: () => this.sendToRenderer('navigate', '/settings')
         },
         { type: 'separator' },
-        { role: 'services', label: 'Services' },
+        { role: 'services', label: this.t('menu.services') },
         { type: 'separator' },
-        { role: 'hide', label: `Hide ${APP_NAME}` },
-        { role: 'hideOthers', label: 'Hide Others' },
-        { role: 'unhide', label: 'Unhide' },
+        { role: 'hide', label: this.t('menu.hide', { app: APP_NAME }) },
+        { role: 'hideOthers', label: this.t('menu.hideOthers') },
+        { role: 'unhide', label: this.t('menu.unhide') },
         { type: 'separator' },
-        { role: 'quit', label: `Quit ${APP_NAME}` }
+        { role: 'quit', label: this.t('menu.quit', { app: APP_NAME }) }
       ]
     };
   }
 
   private buildFileMenu(): MenuItemConstructorOptions {
     return {
-      label: 'File',
+      label: this.t('menu.file'),
       submenu: [
         {
-          label: 'New Report',
+          label: this.t('menu.newReport'),
           accelerator: 'CmdOrCtrl+N',
           click: () => this.sendToRenderer('navigate', '/reports')
         },
         {
-          label: 'Open Config File',
+          label: this.t('menu.openConfig'),
           accelerator: 'CmdOrCtrl+O',
           click: () => this.sendToRenderer('open-config')
         },
         { type: 'separator' },
         {
-          label: 'Export Report',
+          label: this.t('menu.exportReport'),
           accelerator: 'CmdOrCtrl+S',
           click: () => this.sendToRenderer('export-report')
         },
         { type: 'separator' },
         ...(process.platform === 'darwin' ? [] : [
           {
-            label: 'Settings',
+            label: this.t('menu.settings'),
             accelerator: 'Ctrl+,',
             click: () => this.sendToRenderer('navigate', '/settings')
           },
           { type: 'separator' as const },
-          { role: 'quit' as const, label: 'Exit' }
+          { role: 'quit' as const, label: this.t('menu.exit') }
         ])
       ]
     };
@@ -86,18 +98,18 @@ export class MenuManager {
 
   private buildEditMenu(): MenuItemConstructorOptions {
     return {
-      label: 'Edit',
+      label: this.t('menu.edit'),
       submenu: [
-        { role: 'undo' },
-        { role: 'redo' },
+        { role: 'undo', label: this.t('menu.undo') },
+        { role: 'redo', label: this.t('menu.redo') },
         { type: 'separator' },
-        { role: 'cut' },
-        { role: 'copy' },
-        { role: 'paste' },
-        { role: 'selectAll' },
+        { role: 'cut', label: this.t('menu.cut') },
+        { role: 'copy', label: this.t('menu.copy') },
+        { role: 'paste', label: this.t('menu.paste') },
+        { role: 'selectAll', label: this.t('menu.selectAll') },
         { type: 'separator' },
         {
-          label: 'Find',
+          label: this.t('menu.find'),
           accelerator: 'CmdOrCtrl+F',
           click: () => this.sendToRenderer('find')
         }
@@ -107,28 +119,28 @@ export class MenuManager {
 
   private buildViewMenu(): MenuItemConstructorOptions {
     return {
-      label: 'View',
+      label: this.t('menu.view'),
       submenu: [
         {
-          label: 'Reload',
+          label: this.t('menu.reload'),
           accelerator: 'CmdOrCtrl+R',
           click: (_item: MenuItem, focusedWindow?: BaseWindow) => (focusedWindow as BrowserWindow | undefined)?.reload()
         },
         ...(this.isDev ? [
           {
-            label: 'Toggle Developer Tools',
+            label: this.t('menu.toggleDevTools'),
             accelerator: process.platform === 'darwin' ? 'Alt+Cmd+I' : 'Ctrl+Shift+I',
             click: (_item: MenuItem, focusedWindow?: BaseWindow) => (focusedWindow as BrowserWindow | undefined)?.webContents.toggleDevTools()
           } as MenuItemConstructorOptions
         ] : []),
         { type: 'separator' },
-        { role: 'resetZoom', label: 'Actual Size' },
-        { role: 'zoomIn', label: 'Zoom In' },
-        { role: 'zoomOut', label: 'Zoom Out' },
+        { role: 'resetZoom', label: this.t('menu.actualSize') },
+        { role: 'zoomIn', label: this.t('menu.zoomIn') },
+        { role: 'zoomOut', label: this.t('menu.zoomOut') },
         { type: 'separator' },
-        { role: 'togglefullscreen', label: 'Toggle Full Screen' },
+        { role: 'togglefullscreen', label: this.t('menu.toggleFullScreen') },
         {
-          label: 'Toggle Always On Top',
+          label: this.t('menu.toggleAlwaysOnTop'),
           accelerator: 'CmdOrCtrl+Shift+T',
           click: () => this.sendToRenderer('toggle-always-on-top')
         }
@@ -138,19 +150,19 @@ export class MenuManager {
 
   private buildToolsMenu(): MenuItemConstructorOptions {
     return {
-      label: 'Tools',
+      label: this.t('menu.tools'),
       submenu: [
         {
-          label: 'Check for Updates',
+          label: this.t('menu.checkUpdates'),
           click: () => this.sendToRenderer('check-updates')
         },
         { type: 'separator' },
         {
-          label: 'Open Logs Folder',
+          label: this.t('menu.openLogs'),
           click: () => this.sendToRenderer('open-logs')
         },
         {
-          label: 'Open App Data Folder',
+          label: this.t('menu.openAppData'),
           click: () => this.sendToRenderer('open-app-data')
         }
       ]
@@ -159,28 +171,28 @@ export class MenuManager {
 
   private buildHelpMenu(): MenuItemConstructorOptions {
     return {
-      label: 'Help',
+      label: this.t('menu.help'),
       submenu: [
         {
-          label: 'Documentation',
+          label: this.t('menu.documentation'),
           click: () => shell.openExternal('https://github.com/ccusage/ccusage#readme')
         },
         {
-          label: 'Report an Issue',
+          label: this.t('menu.reportIssue'),
           click: () => shell.openExternal('https://github.com/ccusage/ccusage/issues')
         },
         {
-          label: 'Community Projects',
+          label: this.t('menu.community'),
           click: () => shell.openExternal('https://github.com/ccusage/ccusage/discussions')
         },
         { type: 'separator' },
         {
-          label: 'Sponsor',
+          label: this.t('menu.sponsor'),
           click: () => shell.openExternal('https://github.com/sponsors/ryoppippi')
         },
         ...(process.platform !== 'darwin' ? [
           { type: 'separator' as const },
-          { role: 'about' as const, label: `About ${APP_NAME}` }
+          { role: 'about' as const, label: this.t('menu.about', { app: APP_NAME }) }
         ] : [])
       ]
     };

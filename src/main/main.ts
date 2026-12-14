@@ -63,8 +63,9 @@ function initializeApp(): void {
 function createServices(): void {
   cliBridge = new CliBridge();
   configManager = new ConfigManager();
+  const language = configManager.getConfig().language;
   windowManager = new WindowManager(() => isQuitting);
-  menuManager = new MenuManager();
+  menuManager = new MenuManager(language);
   autoUpdater = new AutoUpdaterManager(cliBridge);
 
   trayManager = new TrayManager(
@@ -72,7 +73,8 @@ function createServices(): void {
     () => {
       isQuitting = true;
       app.quit();
-    }
+    },
+    language
   );
 }
 
@@ -83,10 +85,12 @@ function createWindow(): void {
   }
   const mainWindow = windowManager.createMainWindow(config);
 
+  menuManager.setLanguage(config.language);
   menuManager.buildMenu();
+  trayManager.setLanguage(config.language);
   const tray = trayManager.createTray();
   windowManager.setTrayAvailable(tray !== null);
-  registerIpcHandlers(cliBridge, configManager, windowManager, autoUpdater);
+  registerIpcHandlers(cliBridge, configManager, windowManager, autoUpdater, menuManager, trayManager);
 
   mainWindow.on('maximize', () => {
     mainWindow.webContents.send('window:state-changed', { maximized: true });

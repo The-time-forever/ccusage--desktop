@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useI18n } from '@renderer/i18n';
 
 export default function TitleBar() {
+  const { t } = useI18n();
   const [isMaximized, setIsMaximized] = useState(false);
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(false);
 
@@ -39,14 +41,14 @@ export default function TitleBar() {
       <div className="title-bar-title">
         <span>ccusage</span>
         {isAlwaysOnTop && (
-          <span className="badge badge-info" style={{ fontSize: '10px' }}>PINNED</span>
+          <span className="badge badge-info" style={{ fontSize: '10px' }}>{t('titlebar.pinned')}</span>
         )}
       </div>
       <div className="title-bar-actions">
         <button
           className="title-bar-btn"
           onClick={handleToggleAlwaysOnTop}
-          title="Toggle Always On Top"
+          title={t('titlebar.toggleAlwaysOnTop')}
         >
           <svg viewBox="0 0 24 24">
             {isAlwaysOnTop ? (
@@ -59,7 +61,7 @@ export default function TitleBar() {
         <button
           className="title-bar-btn"
           onClick={handleMinimize}
-          title="Minimize"
+          title={t('titlebar.minimize')}
         >
           <svg viewBox="0 0 12 12">
             <path d="M0 6h12" strokeWidth="2" />
@@ -68,7 +70,7 @@ export default function TitleBar() {
         <button
           className="title-bar-btn"
           onClick={handleToggleMaximize}
-          title={isMaximized ? 'Restore' : 'Maximize'}
+          title={isMaximized ? t('titlebar.restore') : t('titlebar.maximize')}
         >
           {isMaximized ? (
             <svg viewBox="0 0 12 12">
@@ -83,7 +85,7 @@ export default function TitleBar() {
         <button
           className="title-bar-btn close"
           onClick={handleClose}
-          title="Close"
+          title={t('titlebar.close')}
         >
           <svg viewBox="0 0 12 12">
             <path d="M1 1l10 10M11 1L1 11" strokeWidth="1.5" />

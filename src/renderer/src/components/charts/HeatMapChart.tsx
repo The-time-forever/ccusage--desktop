@@ -2,9 +2,10 @@ import { useMemo, useRef, useState, useCallback, useLayoutEffect } from 'react';
 import type { DayEntry } from '@shared/report-types';
 import {
   buildCalendarHeatMapData,
-  CALENDAR_DAY_LABELS,
   formatNumber,
 } from '@renderer/utils/chart-helpers';
+import { useI18n } from '@renderer/i18n';
+import { getWeekdayLabels } from '@renderer/i18n/format';
 
 interface HeatMapChartProps {
   entries: DayEntry[];
@@ -53,9 +54,11 @@ export default function HeatMapChart({
   fromDate,
   toDate,
 }: HeatMapChartProps) {
+  const { language, t } = useI18n();
+  const dayLabels = useMemo(() => getWeekdayLabels(language), [language]);
   const { cells, weekLabels, maxValue } = useMemo(
-    () => buildCalendarHeatMapData(entries, { startDate: fromDate, endDate: toDate }),
-    [entries, fromDate, toDate]
+    () => buildCalendarHeatMapData(entries, { startDate: fromDate, endDate: toDate, language }),
+    [entries, fromDate, toDate, language]
   );
 
   const totalCols = weekLabels.length;
@@ -156,7 +159,7 @@ export default function HeatMapChart({
           fontSize: 13,
         }}
       >
-        No data for heat map
+        {t('chart.noDataHeatMap')}
       </div>
     );
   }
@@ -183,7 +186,7 @@ export default function HeatMapChart({
               fill="var(--text-muted)"
               textAnchor="end"
             >
-              {CALENDAR_DAY_LABELS[row]}
+              {dayLabels[row]}
             </text>
           ))}
         </svg>
@@ -266,7 +269,7 @@ export default function HeatMapChart({
                 <span style={{ fontFamily: 'var(--font-numeric)', fontVariantNumeric: 'tabular-nums lining-nums' }}>
                   {formatNumber(tooltip.value)}
                 </span>{' '}
-                tokens
+                {t('chart.tokensUnit')}
               </div>
             </div>
           )}
@@ -286,7 +289,7 @@ export default function HeatMapChart({
           color: 'var(--text-muted)',
         }}
       >
-        <span style={{ marginRight: 2 }}>Low</span>
+        <span style={{ marginRight: 2 }}>{t('chart.low')}</span>
         {COLOR_STOPS.map((c, i) => (
           <span
             key={`legend-${i}`}
@@ -300,7 +303,7 @@ export default function HeatMapChart({
             }}
           />
         ))}
-        <span style={{ marginLeft: 2 }}>High</span>
+        <span style={{ marginLeft: 2 }}>{t('chart.high')}</span>
       </div>
     </div>
   );

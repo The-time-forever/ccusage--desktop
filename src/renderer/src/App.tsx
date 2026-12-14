@@ -9,6 +9,7 @@ import Settings from './pages/Settings';
 import About from './pages/About';
 import { AppConfig } from '@shared/types';
 import { DEFAULT_CONFIG } from '@shared/constants';
+import { I18nProvider } from './i18n';
 
 export default function App() {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
@@ -65,20 +66,22 @@ export default function App() {
   }
 
   return (
-    <div className="app-container">
-      <TitleBar />
-      <div className="main-layout">
-        <Sidebar />
-        <div className="content">
-          <Routes>
-            <Route path="/" element={<Dashboard config={config} />} />
-            <Route path="/reports" element={<Reports config={config} />} />
-            <Route path="/agents" element={<Agents />} />
-            <Route path="/settings" element={<Settings config={config} onConfigChange={setConfig} />} />
-            <Route path="/about" element={<About />} />
-          </Routes>
+    <I18nProvider language={config.language}>
+      <div className="app-container">
+        <TitleBar />
+        <div className="main-layout">
+          <Sidebar />
+          <div className="content">
+            <Routes>
+              <Route path="/" element={<Dashboard config={config} />} />
+              <Route path="/reports" element={<Reports config={config} />} />
+              <Route path="/agents" element={<Agents />} />
+              <Route path="/settings" element={<Settings config={config} onConfigChange={setConfig} />} />
+              <Route path="/about" element={<About />} />
+            </Routes>
+          </div>
         </div>
       </div>
-    </div>
+    </I18nProvider>
   );
 }

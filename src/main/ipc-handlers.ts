@@ -6,6 +6,8 @@ import { CliBridge } from './cli-bridge';
 import { ConfigManager } from './config-manager';
 import { WindowManager } from './window-manager';
 import { AutoUpdaterManager } from './auto-updater';
+import { MenuManager } from './menu-manager';
+import { TrayManager } from './tray-manager';
 import { AppConfig, CliExecutionResult, ReportOptions, SystemInfo, UpdateStatus } from '../shared/types';
 import { AVAILABLE_AGENTS } from '../shared/constants';
 
@@ -13,7 +15,9 @@ export function registerIpcHandlers(
   cliBridge: CliBridge,
   configManager: ConfigManager,
   windowManager: WindowManager,
-  autoUpdater: AutoUpdaterManager
+  autoUpdater: AutoUpdaterManager,
+  menuManager: MenuManager,
+  trayManager: TrayManager
 ): void {
   ipcMain.handle('cli:execute', async (_event, args: string[]): Promise<CliExecutionResult> => {
     return cliBridge.execute(args);
@@ -49,6 +53,12 @@ export function registerIpcHandlers(
     }
     if (updates.customBinaryPath) {
       cliBridge.setCustomBinaryPath(updates.customBinaryPath);
+    }
+    if (updates.language !== undefined) {
+      menuManager.setLanguage(newConfig.language);
+      menuManager.buildMenu();
+      trayManager.setLanguage(newConfig.language);
+      trayManager.refreshMenu();
     }
     return newConfig;
   });

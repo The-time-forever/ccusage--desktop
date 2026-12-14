@@ -7,6 +7,7 @@ import {
   type Granularity,
 } from '@renderer/utils/chart-helpers';
 import { FONT_DISPLAY } from '@renderer/utils/typography';
+import { useI18n } from '@renderer/i18n';
 
 interface LineChartProps {
   entries: DayEntry[];
@@ -24,6 +25,7 @@ export default function LineChart({
   toDate,
   granularity = 'daily',
 }: LineChartProps) {
+  const { t } = useI18n();
   const option = useMemo(() => {
     // Build the full date range so the x-axis never has gaps — days without
     // data still appear as 0, preserving the true rhythm of usage.
@@ -36,7 +38,7 @@ export default function LineChart({
     if (dates.length === 0) {
       return {
         title: {
-          text: 'No data for trend',
+          text: t('chart.noDataTrend'),
           left: 'center',
           top: 'middle',
           textStyle: { color: '#9B9690', fontSize: 13, fontWeight: 'normal', fontFamily: FONT_DISPLAY },
@@ -60,7 +62,7 @@ export default function LineChart({
 
     return {
       title: {
-        text: 'Usage Trend',
+        text: t('chart.usageTrend'),
         left: 'center',
         top: 0,
         textStyle: { color: '#2D2A26', fontSize: 13, fontWeight: 600, fontFamily: FONT_DISPLAY },
@@ -109,7 +111,7 @@ export default function LineChart({
       yAxis: [
         {
           type: 'value',
-          name: 'Tokens',
+          name: t('chart.tokens'),
           nameTextStyle: { color: '#7BA3C4', fontSize: 11, fontFamily: FONT_DISPLAY, padding: [0, 0, 0, 0] },
           axisLabel: {
             color: '#9B9690',
@@ -128,7 +130,7 @@ export default function LineChart({
         },
         {
           type: 'value',
-          name: 'Cost ($)',
+          name: t('chart.costAxis'),
           nameTextStyle: { color: '#D97757', fontSize: 11, fontFamily: FONT_DISPLAY },
           axisLabel: {
             color: '#9B9690',
@@ -143,7 +145,7 @@ export default function LineChart({
       ],
       series: [
         {
-          name: 'Tokens',
+          name: t('chart.tokens'),
           type: 'line',
           smooth: true,
           data: tokens,
@@ -166,7 +168,7 @@ export default function LineChart({
           connectNulls: true,
         },
         {
-          name: 'Cost',
+          name: t('chart.cost'),
           type: 'line',
           smooth: true,
           yAxisIndex: 1,
@@ -179,7 +181,7 @@ export default function LineChart({
         },
       ],
     };
-  }, [entries, fromDate, toDate, granularity]);
+  }, [entries, fromDate, toDate, granularity, t]);
 
   return (
     <ReactECharts

@@ -15,9 +15,11 @@ export interface ReportOptions {
   json?: boolean;
 }
 
+export type Language = 'en' | 'zh-CN';
+
 export interface AppConfig {
   theme: 'light' | 'dark' | 'system';
-  language: string;
+  language: Language;
   autoCheckUpdates: boolean;
   closeToTray: boolean;
   launchOnStartup: boolean;

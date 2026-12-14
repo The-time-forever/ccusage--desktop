@@ -1,13 +1,15 @@
 import { BrowserWindow, app, screen } from 'electron';
 import path from 'path';
 import fs from 'fs';
-import { AppConfig } from '../shared/types';
+import { AppConfig, Language } from '../shared/types';
+import { translate } from '../shared/i18n';
 
 export class WindowManager {
   private mainWindow: BrowserWindow | null = null;
   private isAlwaysOnTop = false;
   private isDev: boolean;
   private trayAvailable = false;
+  private language: Language = 'en';
   private readonly getIsQuitting: () => boolean;
 
   constructor(getIsQuitting: () => boolean) {
@@ -20,6 +22,7 @@ export class WindowManager {
   }
 
   public createMainWindow(config: AppConfig): BrowserWindow {
+    this.language = config.language;
     const primaryDisplay = screen.getPrimaryDisplay();
     const { width, height } = primaryDisplay.workAreaSize;
 
@@ -113,11 +116,11 @@ export class WindowManager {
   private loadFallbackContent(): void {
     if (!this.mainWindow) return;
     this.mainWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
-      `<html><body style="background:#FAF9F5;color:#2D2A26;font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;">
+      `<html lang="${this.language}"><body style="background:#FAF9F5;color:#2D2A26;font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;">
         <div>
           <h1>ccusage</h1>
-          <p>Application loading...</p>
-          <p>If this persists, please restart the app.</p>
+          <p>${translate(this.language, 'app.loading')}</p>
+          <p>${translate(this.language, 'app.loadingHint')}</p>
         </div>
       </body></html>`
     ));

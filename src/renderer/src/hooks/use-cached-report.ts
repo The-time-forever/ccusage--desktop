@@ -23,6 +23,7 @@ import {
   relativeTime,
   setCached,
 } from '@renderer/utils/report-cache';
+import { useI18n } from '@renderer/i18n';
 
 export interface UseCachedReportResult {
   result: CliExecutionResult | null;
@@ -38,6 +39,7 @@ export function useCachedReport(
   options: ReportOptions,
   autoFetch = true
 ): UseCachedReportResult {
+  const { language } = useI18n();
   const key = cacheKey(options);
 
   const [result, setResult] = useState<CliExecutionResult | null>(() => {
@@ -48,10 +50,6 @@ export function useCachedReport(
   const [lastUpdated, setLastUpdated] = useState<number | null>(() => {
     const entry = getCached(key);
     return entry ? entry.timestamp : null;
-  });
-  const [label, setLabel] = useState<string>(() => {
-    const entry = getCached(key);
-    return entry ? relativeTime(entry.timestamp) : '';
   });
 
   // Track the in-flight request so a rapid option change does not race.
@@ -72,7 +70,6 @@ export function useCachedReport(
       setCached(key, { result: execResult, timestamp: ts, options });
       setResult(execResult);
       setLastUpdated(ts);
-      setLabel(relativeTime(ts));
     } catch (err) {
       if (activeKey.current !== key) return;
       setResult({
@@ -97,7 +94,6 @@ export function useCachedReport(
       const entry = getCached(key)!;
       setResult(entry.result);
       setLastUpdated(entry.timestamp);
-      setLabel(relativeTime(entry.timestamp));
       setLoading(false);
       return;
     }
@@ -108,7 +104,6 @@ export function useCachedReport(
       setResult(null);
       setLoading(false);
       setLastUpdated(null);
-      setLabel('');
     }
   }, [key]);
 
@@ -116,7 +111,7 @@ export function useCachedReport(
     result,
     loading,
     lastUpdated,
-    lastUpdatedLabel: label,
+    lastUpdatedLabel: lastUpdated ? relativeTime(lastUpdated, language) : '',
     fromCache: !!result && !loading && hasCached(key),
     refresh,
   };

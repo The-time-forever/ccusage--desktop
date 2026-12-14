@@ -1,4 +1,6 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useI18n } from '@renderer/i18n';
+import { formatMonthYear, getWeekdayLabels } from '@renderer/i18n/format';
 
 interface DatePickerProps {
   value: string;
@@ -6,13 +8,6 @@ interface DatePickerProps {
   placeholder?: string;
   id?: string;
 }
-
-const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
-
-const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function formatDate(y: number, m: number, d: number): string {
   return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -32,12 +27,14 @@ function isSameDay(a: Date, b: Date): boolean {
 }
 
 export default function DatePicker({ value, onChange, placeholder = 'YYYY-MM-DD', id }: DatePickerProps) {
+  const { language, t } = useI18n();
   const [open, setOpen] = useState(false);
   const [viewDate, setViewDate] = useState(() => {
     const d = parseDate(value);
     return d ? new Date(d.getFullYear(), d.getMonth(), 1) : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   });
   const containerRef = useRef<HTMLDivElement>(null);
+  const weekdayLabels = useMemo(() => getWeekdayLabels(language), [language]);
 
   const today = new Date();
   const selected = parseDate(value);
@@ -113,13 +110,13 @@ export default function DatePicker({ value, onChange, placeholder = 'YYYY-MM-DD'
       {open && (
         <div className="date-picker-panel" role="dialog">
           <div className="date-picker-header">
-            <button type="button" className="date-picker-nav" onClick={handlePrevMonth} aria-label="Previous month">
+            <button type="button" className="date-picker-nav" onClick={handlePrevMonth} aria-label={t('datePicker.previousMonth')}>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M10 3.5L5.5 8 10 12.5" />
               </svg>
             </button>
-            <span className="date-picker-title">{MONTH_NAMES[month]} {year}</span>
-            <button type="button" className="date-picker-nav" onClick={handleNextMonth} aria-label="Next month">
+            <span className="date-picker-title">{formatMonthYear(language, year, month)}</span>
+            <button type="button" className="date-picker-nav" onClick={handleNextMonth} aria-label={t('datePicker.nextMonth')}>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M6 3.5L10.5 8 6 12.5" />
               </svg>
@@ -127,7 +124,7 @@ export default function DatePicker({ value, onChange, placeholder = 'YYYY-MM-DD'
           </div>
 
           <div className="date-picker-weekdays">
-            {DAY_LABELS.map((d) => (
+            {weekdayLabels.map((d) => (
               <span key={d} className="date-picker-weekday">{d}</span>
             ))}
           </div>
@@ -153,8 +150,8 @@ export default function DatePicker({ value, onChange, placeholder = 'YYYY-MM-DD'
           </div>
 
           <div className="date-picker-actions">
-            <button type="button" className="date-picker-action" onClick={handleToday}>Today</button>
-            <button type="button" className="date-picker-action" onClick={handleClear}>Clear</button>
+            <button type="button" className="date-picker-action" onClick={handleToday}>{t('common.today')}</button>
+            <button type="button" className="date-picker-action" onClick={handleClear}>{t('common.clear')}</button>
           </div>
         </div>
       )}
