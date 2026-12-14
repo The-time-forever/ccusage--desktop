@@ -4,7 +4,7 @@
  * Provides mock data so the UI is navigable for development.
  */
 import type { ElectronAPI } from '@shared/global';
-import { DEFAULT_CONFIG } from '@shared/constants';
+import { DEFAULT_CONFIG, AVAILABLE_AGENTS } from '@shared/constants';
 import type { AppConfig, CliExecutionResult, SystemInfo, UpdateStatus } from '@shared/types';
 
 const noop = () => {};
@@ -138,7 +138,7 @@ const stub: ElectronAPI = {
     generateReport: async () => mockCliResult,
     getVersion: async () => '20.0.19',
     getBinaryPath: async () => '(browser preview)',
-    getAvailableAgents: async () => ['codex', 'claude', 'opencode', 'pi', 'amp']
+    getAvailableAgents: async () => [...AVAILABLE_AGENTS]
   },
   app: {
     getConfig: async () => currentConfig,

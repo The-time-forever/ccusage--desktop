@@ -27,7 +27,12 @@ export const AVAILABLE_AGENTS = [
   'kilo',
   'kimi',
   'openclaw',
-  'qwen'
+  'qwen',
+  'antigravity',
+  'grok',
+  'zcode',
+  'cline',
+  'dsh'
 ] as const;
 
 export const REPORT_PERIODS = [

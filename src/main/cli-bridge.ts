@@ -19,9 +19,49 @@ const PLATFORM = os.platform();
 const TARGET = `${PLATFORM}-${os.arch()}`;
 const BINARY_NAME = PLATFORM === 'win32' ? 'ccusage.exe' : 'ccusage';
 
+/** Commands in the kernel help that are report commands, not agent adapters. */
+const NON_AGENT_COMMANDS = new Set([
+  'daily',
+  'monthly',
+  'weekly',
+  'session',
+  'blocks',
+  'statusline',
+  'telemetry',
+]);
+
+/**
+ * Parse the kernel's `--help` COMMANDS block to discover which agent adapters
+ * the pinned binary actually supports. Agent commands describe themselves as
+ * "... usage commands"; report commands do not. Returns [] when the layout is
+ * not recognized so callers can fall back to the shell's static list.
+ */
+export function parseSupportedAgents(helpText: string): string[] {
+  const lines = helpText.split(/\r?\n/);
+  const start = lines.findIndex((line) => line.trim() === 'COMMANDS:');
+  if (start === -1) return [];
+
+  const agents: string[] = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) break;
+
+    const match = line.match(/^\s{2,}([a-z][a-z0-9-]*)\s{2,}(.+)$/i);
+    if (!match) continue;
+
+    const [, command, description] = match;
+    if (NON_AGENT_COMMANDS.has(command)) continue;
+    if (!/usage commands/i.test(description)) continue;
+    agents.push(command);
+  }
+
+  return agents;
+}
+
 export class CliBridge {
   private binaryPath: string;
   private isDev: boolean;
+  private supportedAgents: string[] | null = null;
 
   constructor() {
     this.isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
@@ -83,6 +123,7 @@ export class CliBridge {
   public setCustomBinaryPath(customPath: string): void {
     if (fs.existsSync(customPath)) {
       this.binaryPath = customPath;
+      this.supportedAgents = null;
     }
   }
 
@@ -203,6 +244,23 @@ export class CliBridge {
       return result.stdout.trim();
     }
     return 'unknown';
+  }
+
+  /**
+   * Agent adapters supported by the pinned kernel. Parsed from `--help` and
+   * cached so adding a harness through a kernel bump needs no shell change.
+   */
+  public async getSupportedAgents(): Promise<string[]> {
+    if (this.supportedAgents) return this.supportedAgents;
+
+    const result = await this.execute(['--help']);
+    if (!result.success) return [];
+
+    const agents = parseSupportedAgents(result.stdout);
+    if (agents.length > 0) {
+      this.supportedAgents = agents;
+    }
+    return agents;
   }
 
   public async getHelp(): Promise<string> {

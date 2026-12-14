@@ -35,8 +35,9 @@ export function registerIpcHandlers(
     return cliBridge.getBinaryPath();
   });
 
-  ipcMain.handle('cli:get-available-agents', () => {
-    return AVAILABLE_AGENTS;
+  ipcMain.handle('cli:get-available-agents', async (): Promise<string[]> => {
+    const supported = await cliBridge.getSupportedAgents();
+    return supported.length > 0 ? supported : [...AVAILABLE_AGENTS];
   });
 
   ipcMain.handle('app:get-config', (): AppConfig => {

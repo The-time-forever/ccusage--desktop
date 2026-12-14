@@ -19,7 +19,12 @@ const AGENT_INFO: Record<string, { descKey: TranslationKey; docs: string }> = {
   kilo: { descKey: 'agents.description.kilo', docs: 'https://ccusage.com/guide/kilo/' },
   kimi: { descKey: 'agents.description.kimi', docs: 'https://ccusage.com/guide/kimi/' },
   openclaw: { descKey: 'agents.description.openclaw', docs: 'https://ccusage.com/guide/openclaw/' },
-  qwen: { descKey: 'agents.description.qwen', docs: 'https://ccusage.com/guide/qwen/' }
+  qwen: { descKey: 'agents.description.qwen', docs: 'https://ccusage.com/guide/qwen/' },
+  antigravity: { descKey: 'agents.description.antigravity', docs: 'https://ccusage.com/guide/antigravity/' },
+  grok: { descKey: 'agents.description.grok', docs: 'https://ccusage.com/guide/grok/' },
+  zcode: { descKey: 'agents.description.zcode', docs: 'https://ccusage.com/guide/zcode/' },
+  cline: { descKey: 'agents.description.cline', docs: 'https://ccusage.com/guide/cline/' },
+  dsh: { descKey: 'agents.description.dsh', docs: 'https://ccusage.com/guide/dsh/' }
 };
 
 const AGENT_COMMANDS: ReadonlyArray<{ cmd: string; descKey: TranslationKey }> = [
@@ -57,9 +62,7 @@ export default function Agents() {
 
   const openDocs = (agent: string) => {
     const info = AGENT_INFO[agent];
-    if (info?.docs) {
-      window.electronAPI.app.openExternal(info.docs);
-    }
+    window.electronAPI.app.openExternal(info?.docs ?? `https://ccusage.com/guide/${agent}/`);
   };
 
   return (
