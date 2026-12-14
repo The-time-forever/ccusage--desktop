@@ -78,9 +78,9 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
     }
   };
 
-  const resetConfig = () => {
-    setLocalConfig(config);
-    setHasChanges(false);
+  const restoreDefaults = () => {
+    setLocalConfig({ ...DEFAULT_CONFIG, customBinaryPath: '' });
+    setHasChanges(true);
   };
 
   const chooseBinaryPath = async () => {
@@ -126,8 +126,8 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
             <p>{t('settings.subtitle')}</p>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button className="btn btn-outline" onClick={resetConfig} disabled={!hasChanges || saving}>
-              {t('common.reset')}
+            <button className="btn btn-outline" onClick={restoreDefaults} disabled={saving}>
+              {t('settings.restoreDefaults')}
             </button>
             <button className="btn btn-primary" onClick={saveConfig} disabled={!hasChanges || saving}>
               {saving ? (

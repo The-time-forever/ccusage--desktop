@@ -52,8 +52,12 @@ export function registerIpcHandlers(
     if (updates.launchOnStartup !== undefined) {
       setLaunchOnStartup(updates.launchOnStartup);
     }
-    if (updates.customBinaryPath) {
-      cliBridge.setCustomBinaryPath(updates.customBinaryPath);
+    if (updates.customBinaryPath !== undefined) {
+      if (updates.customBinaryPath) {
+        cliBridge.setCustomBinaryPath(updates.customBinaryPath);
+      } else {
+        cliBridge.clearCustomBinaryPath();
+      }
     }
     if (updates.language !== undefined) {
       menuManager.setLanguage(newConfig.language);

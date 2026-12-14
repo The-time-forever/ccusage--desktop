@@ -127,6 +127,12 @@ export class CliBridge {
     }
   }
 
+  /** Fall back to the staged/installed binary after clearing the override. */
+  public clearCustomBinaryPath(): void {
+    this.binaryPath = this.resolveBinaryPath();
+    this.supportedAgents = null;
+  }
+
   public getBinaryPath(): string {
     return this.binaryPath;
   }

@@ -20,7 +20,6 @@ const en = {
   'common.showLess': 'Show less',
   'common.more': '+{count} more',
   'common.browse': 'Browse',
-  'common.reset': 'Reset',
   'common.saveChanges': 'Save Changes',
   'common.saving': 'Saving...',
   'common.checking': 'Checking...',
@@ -139,6 +138,7 @@ const en = {
 
   'settings.title': 'Settings',
   'settings.subtitle': 'Configure ccusage desktop application behavior',
+  'settings.restoreDefaults': 'Restore Defaults',
   'settings.tab.general': 'General',
   'settings.tab.appearance': 'Appearance',
   'settings.tab.updates': 'Updates',
@@ -292,7 +292,6 @@ const zhCN: Record<TranslationKey, string> = {
   'common.showLess': '收起',
   'common.more': '还有 {count} 个',
   'common.browse': '浏览',
-  'common.reset': '重置',
   'common.saveChanges': '保存更改',
   'common.saving': '保存中…',
   'common.checking': '检查中…',
@@ -408,6 +407,7 @@ const zhCN: Record<TranslationKey, string> = {
 
   'settings.title': '设置',
   'settings.subtitle': '配置 ccusage 桌面应用的行为',
+  'settings.restoreDefaults': '恢复默认',
   'settings.tab.general': '通用',
   'settings.tab.appearance': '外观',
   'settings.tab.updates': '更新',
