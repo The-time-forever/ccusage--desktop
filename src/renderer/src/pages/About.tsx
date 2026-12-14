@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '@renderer/i18n';
+import AppMark from '@renderer/components/AppMark';
 
 export default function About() {
   const { t } = useI18n();
@@ -30,20 +31,12 @@ export default function About() {
       <div className="content-body">
         <div className="card" style={{ textAlign: 'center', padding: '40px' }}>
           <div style={{
-            width: '80px',
-            height: '80px',
-            borderRadius: '20px',
-            backgroundColor: '#D97757',
             display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontWeight: 'bold',
-            fontSize: '36px',
-            color: 'white',
             marginBottom: '20px',
+            borderRadius: '18px',
             boxShadow: 'var(--shadow-lg)'
           }}>
-            C
+            <AppMark size={80} />
           </div>
           <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '4px' }}>ccusage Desktop</h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '24px' }}>

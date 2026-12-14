@@ -1,6 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useI18n } from '@renderer/i18n';
+import AppMark from '@renderer/components/AppMark';
 
 export default function Sidebar() {
   const location = useLocation();
@@ -69,7 +70,9 @@ export default function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="sidebar-logo">
-        <div className="sidebar-logo-icon">C</div>
+        <div className="sidebar-logo-icon">
+          <AppMark size={32} />
+        </div>
         <span className="sidebar-logo-text">ccusage</span>
       </div>
       <nav className="sidebar-nav">
