@@ -21,9 +21,9 @@ export default function About() {
   }, []);
 
   const links = [
-    { label: t('about.links.documentation'), url: 'https://ccusage.com/guide/' },
     { label: t('about.links.github'), url: 'https://github.com/The-time-forever/ccusage--desktop' },
-    { label: t('about.links.issues'), url: 'https://github.com/The-time-forever/ccusage--desktop/issues' }
+    { label: t('about.links.issues'), url: 'https://github.com/The-time-forever/ccusage--desktop/issues' },
+    { label: t('about.links.documentation'), url: 'https://ccusage.com/guide/' }
   ];
 
   return (
