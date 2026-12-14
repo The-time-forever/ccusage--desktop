@@ -1,125 +1,60 @@
+<div align="center">
+
+<img src="docs/assets/icon.png" width="96" height="96" alt="ccusage Desktop icon" />
+
 # ccusage Desktop
 
-Electron shell for [ccusage](https://github.com/ccusage/ccusage) — the CLI that
-analyzes AI coding agent token usage and costs.
+**A local-first desktop dashboard for the [`ccusage`](https://github.com/ccusage/ccusage) CLI — token usage, cache efficiency, and cost across the coding agents you already use.**
 
-The kernel is **not** built here. This repository consumes the published
-`ccusage` npm package, pins one version, stages its native binary into the app
-bundle, and ships it as a sidecar. That keeps the shell's release independent
-from the kernel's release.
+[![CI](https://github.com/The-time-forever/ccusage--desktop/actions/workflows/ci.yaml/badge.svg)](https://github.com/The-time-forever/ccusage--desktop/actions/workflows/ci.yaml)
+[![Latest release](https://img.shields.io/github/v/release/The-time-forever/ccusage--desktop)](https://github.com/The-time-forever/ccusage--desktop/releases/latest)
+[![License](https://img.shields.io/github/license/The-time-forever/ccusage--desktop)](LICENSE)
 
-## Requirements
+[Download](#download) · [Features](#features)
 
-- Node ≥ 20.19, pnpm 12
-- Network access for the first install (the native kernel package is ~20 MB)
+</div>
 
-## Quick Start
+![ccusage Desktop dashboard with token metrics, usage trend, and heat map](docs/assets/demo.gif)
 
-```bash
-pnpm install      # installs the shell + the pinned kernel
-pnpm dev          # stages the kernel, then Vite + tsc --watch + Electron
-```
+<p align="center"><em>Scroll down to see the full dashboard.</em></p>
 
-`pnpm dev` and `pnpm build` both run `pnpm stage:kernel` first. To refresh the
-staged binary manually:
+## What it is
 
-```bash
-pnpm stage:kernel
-```
+ccusage Desktop puts a native window around the published `ccusage` kernel. It reads the same local agent logs as the CLI and turns them into dashboards, reports, and comparisons — no separate `ccusage` install required.
 
-## Kernel Pinning
+The kernel is a pinned npm dependency copied into the app bundle as a sidecar. This repository contains no Rust and never builds ccusage from source. The renderer is sandboxed and talks to the main process only through typed IPC.
 
-Two fields in `package.json` must match:
+## Features
 
-```json
-"ccusageVersion": "20.1.3",
-"devDependencies": { "ccusage": "20.1.3" }
-```
-
-Bump them together:
-
-```bash
-node scripts/bump-kernel.mjs 20.2.0
-pnpm install
-pnpm stage:kernel
-```
-
-`stage:kernel` fails loudly when they disagree or when the platform's optional
-native package is missing. Staging writes:
-
-```
-resources/binaries/
-├── kernel.json                       # { version, target, binary, sha256 }
-└── ccusage-win32-x64/bin/ccusage.exe
-```
-
-`resources/binaries/` is gitignored; `extraResources` copies only the staged
-platform into the packaged app.
-
-### Telemetry
-
-The published kernel is compiled with telemetry enabled, unlike the binaries
-that `ccusage` ships for a source build. The desktop app opts out per child
-process (`CCUSAGE_TELEMETRY_DISABLED=1` in `cli-bridge.ts`) so an app update
-never starts reporting silently. Delete that line to inherit the kernel default.
-
-## Scripts
-
-| Script | Description |
+| Area | What you get |
 | --- | --- |
-| `pnpm stage:kernel` | Resolve, copy, and hash the pinned kernel binary |
-| `pnpm dev` | Stage + main watch + Vite HMR + Electron |
-| `pnpm build` | Stage + tsc main/preload + Vite renderer → `dist/` |
-| `pnpm start` | Launch Electron against the built `dist/` |
-| `pnpm pack` | Build + electron-builder `--dir` (unpacked app) |
-| `pnpm dist:win` | Windows NSIS installer (portable target intentionally omitted) |
-| `pnpm dist:mac` | macOS DMG + zip |
-| `pnpm dist:linux` | Linux AppImage + deb + rpm |
-| `pnpm typecheck` | `tsc --noEmit` for both configs |
-| `pnpm lint` | ESLint |
+| **Dashboard** | Cost, total tokens, input/output tokens, cache hit rate, trend charts, and a 12-month token-density heat map |
+| **Reports** | Daily, weekly, monthly, session, and billing-block views; chart, JSON, raw-output, and export tabs |
+| **Agent coverage** | Every harness the pinned kernel supports, discovered from the CLI itself — Claude Code, Codex, OpenCode, Antigravity, Grok Build, ZCode, DeepSeek Harness, and more |
+| **Cost visibility** | Model breakdowns, cache reads/writes, reasoning tokens, and estimated USD cost |
+| **Desktop integration** | Tray, close-to-tray, always-on-top, launch at startup, and auto-update |
+| **Localized UI** | English and Simplified Chinese, with light, dark, and system themes |
+| **Local-first** | Agent logs stay on your machine; the bundled kernel runs with `CCUSAGE_TELEMETRY_DISABLED=1` |
 
-## Architecture
+## Download
 
-```
-┌──────────────────────────────────────────────────────────┐
-│ Renderer (sandboxed React)  window.electronAPI            │
-└──────────────────────────┬───────────────────────────────┘
-                           │ IPC
-┌──────────────────────────▼───────────────────────────────┐
-│ Main process                                             │
-│  tray / menu / window / updater / config / ipc            │
-│  cli-bridge.ts ──► child_process                         │
-└──────────────────────────┬───────────────────────────────┘
-                           │
-                  resources/binaries/ccusage-<platform>-<arch>
-                  (staged from the pinned npm package)
-```
+Grab the latest build from [Releases](https://github.com/The-time-forever/ccusage--desktop/releases/latest):
 
-The kernel remains a separate process: no Node APIs leak to the renderer and no
-Rust is compiled in this repository.
+- **Windows x64** — NSIS installer (`ccusage-*-x64-installer.exe`)
+- **macOS arm64** — `.dmg` or `.zip`
+- **Linux x64** — `.AppImage` or `.deb`
 
-## Releasing
+The current builds are unsigned. Windows may show a SmartScreen prompt, and macOS Gatekeeper requires a manual open. Signing and notarization can be added once the required secrets are configured.
 
-Tag a commit to publish:
+## Contributing
 
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-The workflow in `.github/workflows/release.yaml` builds Windows x64, macOS
-arm64, and Linux x64 in parallel. Each runner stages its own platform's
-`ccusage` kernel, packages with electron-builder, and the final job publishes
-every artifact to one GitHub Release in
-[`The-time-forever/ccusage--desktop`](https://github.com/The-time-forever/ccusage--desktop).
-
-Windows and Linux builds are unsigned. The macOS build is unsigned and not
-notarized, so Gatekeeper requires a manual open until signing secrets are
-configured. Intel macOS and Linux arm64 artifacts can be added later with
-dedicated runners.
+Issues and pull requests are welcome. Please open an issue before a larger change so the approach can be agreed on first. For bug reports, include your OS, the app version, and the steps to reproduce. Keep pull requests focused, describe the user-facing change, and include a screenshot for UI work.
 
 ## Related
 
-- [`AGENTS.md`](./AGENTS.md) — module rules and the security checklist
-- [ccusage CLI](https://github.com/ccusage/ccusage) — the kernel
-- [ccusage docs](https://ccusage.com/guide/)
+- [ccusage CLI](https://github.com/ccusage/ccusage) — the analysis kernel
+- [ccusage documentation](https://ccusage.com/guide/) — supported agents and CLI options
+
+## License
+
+[MIT](LICENSE) © 2025 ryoppippi
