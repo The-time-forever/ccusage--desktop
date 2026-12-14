@@ -39,7 +39,7 @@ export default function TitleBar() {
   return (
     <div className="title-bar">
       <div className="title-bar-title">
-        <span>ccusage</span>
+        <span>ccusage-Desktop</span>
         {isAlwaysOnTop && (
           <span className="badge badge-info" style={{ fontSize: '10px' }}>{t('titlebar.pinned')}</span>
         )}
