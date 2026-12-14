@@ -17,7 +17,7 @@ const mockSystemInfo: SystemInfo = {
   version: '10.0.0',
   electronVersion: '33.2.1',
   nodeVersion: '24.19.0',
-  appVersion: '20.0.19',
+  appVersion: '1.0.0',
   homeDir: 'C:\\Users\\user',
   appDataDir: 'C:\\Users\\user\\AppData\\Roaming\\ccusage'
 };
@@ -28,8 +28,8 @@ const mockUpdateStatus: UpdateStatus = {
   downloading: false,
   downloaded: false,
   downloadProgress: 0,
-  latestVersion: '20.0.19',
-  currentVersion: '20.0.19',
+  latestVersion: '1.0.0',
+  currentVersion: '1.0.0',
   error: undefined
 };
 
@@ -136,7 +136,7 @@ const stub: ElectronAPI = {
   cli: {
     execute: async () => mockCliResult,
     generateReport: async () => mockCliResult,
-    getVersion: async () => '20.0.19',
+    getVersion: async () => '20.1.3',
     getBinaryPath: async () => '(browser preview)',
     getAvailableAgents: async () => [...AVAILABLE_AGENTS]
   },

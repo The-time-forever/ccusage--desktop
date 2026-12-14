@@ -533,12 +533,6 @@ h4 {
   margin: 0;
 }
 
-.json-toggle-info p {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin: 2px 0 0 0;
-}
-
 .form-help {
   font-size: 12px;
   color: var(--text-muted);

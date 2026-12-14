@@ -235,7 +235,6 @@ export default function Reports(_props: ReportsProps) {
               <div className="json-toggle-row">
                 <div className="json-toggle-info">
                   <h4>{t('reports.jsonToggle.title')}</h4>
-                  <p>{t('reports.jsonToggle.body')}</p>
                 </div>
                 <label className="toggle-switch">
                   <input type="checkbox" checked={asJson} onChange={(e) => setAsJson(e.target.checked)} />
