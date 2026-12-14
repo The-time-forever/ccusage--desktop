@@ -244,7 +244,7 @@ export default function Reports(_props: ReportsProps) {
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '10px', marginTop: '8px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '10px', marginTop: '16px', alignItems: 'center' }}>
             <button className="btn btn-primary" onClick={runReport} disabled={loading}>
               {loading ? (
                 <>
