@@ -1,6 +1,6 @@
 import type { Language } from './types';
 
-export const APP_NAME = 'ccusage';
+export const APP_NAME = 'ccusage Desktop';
 export const APP_ID = 'com.ccusage.desktop';
 export const ALL_AGENTS = 'all';
 export const DEFAULT_CONFIG = {

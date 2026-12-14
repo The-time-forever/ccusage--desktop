@@ -39,7 +39,7 @@ export class WindowManager {
       // Match the app's CSS root variable so the splash/resize background
       // does not flash a dark color before React mounts.
       backgroundColor: '#FAF9F5',
-      title: 'ccusage',
+      title: 'ccusage Desktop',
       show: false,
       frame: false,
       autoHideMenuBar: true,
@@ -118,7 +118,7 @@ export class WindowManager {
     this.mainWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
       `<html lang="${this.language}"><body style="background:#FAF9F5;color:#2D2A26;font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;">
         <div>
-          <h1>ccusage</h1>
+          <h1>ccusage Desktop</h1>
           <p>${translate(this.language, 'app.loading')}</p>
           <p>${translate(this.language, 'app.loadingHint')}</p>
         </div>

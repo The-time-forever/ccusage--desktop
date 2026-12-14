@@ -137,7 +137,7 @@ const en = {
   'agents.openHomeDirectory': 'Open Home Directory',
 
   'settings.title': 'Settings',
-  'settings.subtitle': 'Configure ccusage desktop application behavior',
+  'settings.subtitle': 'Configure ccusage Desktop application behavior',
   'settings.reset': 'Reset',
   'settings.tab.general': 'General',
   'settings.tab.appearance': 'Appearance',
@@ -145,7 +145,7 @@ const en = {
   'settings.tab.advanced': 'Advanced',
   'settings.general.title': 'General Settings',
   'settings.launchOnStartup.title': 'Launch on Startup',
-  'settings.launchOnStartup.body': 'Automatically open ccusage when you log in to your computer',
+  'settings.launchOnStartup.body': 'Automatically open ccusage Desktop when you log in to your computer',
   'settings.closeToTray.title': 'Close to Tray',
   'settings.closeToTray.body': 'Keep running in the background when window is closed',
   'settings.defaultAgent.title': 'Default Agent',
@@ -189,7 +189,7 @@ const en = {
   'settings.advanced.openAppData': 'Open App Data',
   'settings.advanced.executable': 'Executable',
 
-  'about.title': 'ccusage-Desktop',
+  'about.title': 'ccusage Desktop',
   'about.subtitle': 'Analyze coding agent CLI token usage and costs from local data',
   'about.version': 'Version {version} (CLI v{cli})',
   'about.description':
@@ -406,7 +406,7 @@ const zhCN: Record<TranslationKey, string> = {
   'agents.openHomeDirectory': '打开主目录',
 
   'settings.title': '设置',
-  'settings.subtitle': '配置 ccusage 桌面应用的行为',
+  'settings.subtitle': '配置 ccusage Desktop 桌面应用的行为',
   'settings.reset': '重置',
   'settings.tab.general': '通用',
   'settings.tab.appearance': '外观',
@@ -414,7 +414,7 @@ const zhCN: Record<TranslationKey, string> = {
   'settings.tab.advanced': '高级',
   'settings.general.title': '通用设置',
   'settings.launchOnStartup.title': '开机启动',
-  'settings.launchOnStartup.body': '登录系统时自动打开 ccusage',
+  'settings.launchOnStartup.body': '登录系统时自动打开 ccusage Desktop',
   'settings.closeToTray.title': '关闭到托盘',
   'settings.closeToTray.body': '关闭窗口后继续在后台运行',
   'settings.defaultAgent.title': '默认代理',
@@ -458,7 +458,7 @@ const zhCN: Record<TranslationKey, string> = {
   'settings.advanced.openAppData': '打开应用数据',
   'settings.advanced.executable': '可执行文件',
 
-  'about.title': 'ccusage-Desktop',
+  'about.title': 'ccusage Desktop',
   'about.subtitle': '从本地数据分析编程代理 CLI 的 Token 用量和费用',
   'about.version': '版本 {version}（CLI v{cli}）',
   'about.description':
