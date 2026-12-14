@@ -189,7 +189,7 @@ const en = {
   'settings.advanced.openAppData': 'Open App Data',
   'settings.advanced.executable': 'Executable',
 
-  'about.title': 'About ccusage',
+  'about.title': 'ccusage-Desktop',
   'about.subtitle': 'Analyze coding agent CLI token usage and costs from local data',
   'about.version': 'Version {version} (CLI v{cli})',
   'about.description':
@@ -458,7 +458,7 @@ const zhCN: Record<TranslationKey, string> = {
   'settings.advanced.openAppData': '打开应用数据',
   'settings.advanced.executable': '可执行文件',
 
-  'about.title': '关于 ccusage',
+  'about.title': 'ccusage-Desktop',
   'about.subtitle': '从本地数据分析编程代理 CLI 的 Token 用量和费用',
   'about.version': '版本 {version}（CLI v{cli}）',
   'about.description':

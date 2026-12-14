@@ -73,7 +73,7 @@ export default function Sidebar() {
         <div className="sidebar-logo-icon">
           <AppMark size={32} />
         </div>
-        <span className="sidebar-logo-text">ccusage</span>
+        <span className="sidebar-logo-text">token</span>
       </div>
       <nav className="sidebar-nav">
         {navItems.map((item) => (
