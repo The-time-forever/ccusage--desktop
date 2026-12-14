@@ -1238,38 +1238,6 @@ h4 {
 }
 
 /* ========================================
-   Agent Chips
-   ======================================== */
-
-.agent-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 20px;
-}
-
-.agent-chip {
-  padding: 7px 16px;
-  border-radius: 20px;
-  background-color: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-  font-size: 13px;
-  transition: all var(--transition-fast);
-  color: var(--text-secondary);
-}
-
-.agent-chip:hover {
-  border-color: var(--accent-primary);
-  color: var(--text-primary);
-}
-
-.agent-chip.active {
-  background-color: var(--accent-primary);
-  border-color: var(--accent-primary);
-  color: white;
-}
-
-/* ========================================
    Responsive
    ======================================== */
 

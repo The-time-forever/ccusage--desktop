@@ -1,19 +1,14 @@
 import { useEffect, useState } from 'react';
-import { AVAILABLE_AGENTS } from '@shared/constants';
 import { useI18n } from '@renderer/i18n';
 
 export default function About() {
   const { t } = useI18n();
   const [cliVersion, setCliVersion] = useState('');
   const [appVersion, setAppVersion] = useState('');
-  const [supportedAgents, setSupportedAgents] = useState<string[]>([...AVAILABLE_AGENTS]);
   const [systemInfo, setSystemInfo] = useState<{ platform?: string; arch?: string }>({});
 
   useEffect(() => {
     window.electronAPI.cli.getVersion().then(setCliVersion).catch(() => {});
-    window.electronAPI.cli.getAvailableAgents().then((agents) => {
-      if (agents?.length) setSupportedAgents(agents);
-    }).catch(() => {});
     window.electronAPI.app.getSystemInfo().then((i) => {
       setAppVersion(i.appVersion);
       setSystemInfo({ platform: i.platform, arch: i.arch });
@@ -86,31 +81,6 @@ export default function About() {
           <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
             <p>{t('about.license')}</p>
             <p>{t('about.copyright')}</p>
-          </div>
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">{t('about.supportedAgents.title')}</div>
-          </div>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginBottom: '16px' }}>
-            {t('about.supportedAgents.body')}
-          </p>
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
-            gap: '8px'
-          }}>
-            {supportedAgents.map((a) => (
-              <button
-                key={a}
-                className="btn btn-outline btn-sm"
-                style={{ justifyContent: 'center' }}
-                onClick={() => window.electronAPI.app.openExternal(`https://ccusage.com/guide/${a}/`)}
-              >
-                {a}
-              </button>
-            ))}
           </div>
         </div>
 
