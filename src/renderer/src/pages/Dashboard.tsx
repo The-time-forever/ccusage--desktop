@@ -34,7 +34,6 @@ const HEATMAP_WINDOW_DAYS = 365;
 export default function Dashboard({ config }: DashboardProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const [cliVersion, setCliVersion] = useState('unknown');
   const [quickAgent, setQuickAgent] = useState(config.defaultAgent || ALL_AGENTS);
   const [granularity, setGranularity] = useState<Granularity>('daily');
   const [chartView, setChartView] = useState<ChartView>('trend');
@@ -131,26 +130,49 @@ export default function Dashboard({ config }: DashboardProps) {
   }, [filteredEntries, granularity]);
 
   useEffect(() => {
-    let cancelled = false;
-    window.electronAPI.cli.getVersion().catch(() => 'unknown').then((v) => {
-      if (!cancelled) setCliVersion(v);
-    });
-    return () => { cancelled = true; };
-  }, [quickAgent]);
+    if (detectedAgents.length > 0 && !detectedAgents.includes(quickAgent)) {
+      setQuickAgent(ALL_AGENTS);
+    }
+  }, [detectedAgents, quickAgent]);
 
   // Compute windowed totals from the filtered entries so stats stay consistent
   // with the charts (which also use the filtered/aggregated data).
   const windowTotals = useMemo(() => {
     let totalTokens = 0;
     let totalCost = 0;
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let cacheReadTokens = 0;
+    let cacheCreationTokens = 0;
+
     for (const e of filteredEntries) {
       totalTokens += e.totalTokens ?? 0;
       totalCost += (e.totalCost ?? 0) || (e.costUSD ?? 0);
+      inputTokens += e.inputTokens ?? 0;
+      outputTokens += e.outputTokens ?? 0;
+      cacheReadTokens += e.cacheReadTokens ?? 0;
+      cacheCreationTokens += e.cacheCreationTokens ?? 0;
     }
-    return { totalTokens, totalCost };
+
+    // Prompt-side tokens: fresh input + cache writes + cache reads. The hit
+    // rate is the share of that volume served from the read cache.
+    const promptTokens = inputTokens + cacheReadTokens + cacheCreationTokens;
+
+    return {
+      totalTokens,
+      totalCost,
+      inputTokens,
+      outputTokens,
+      cacheReadTokens,
+      cacheHitRate: promptTokens > 0 ? (cacheReadTokens / promptTokens) * 100 : null,
+    };
   }, [filteredEntries]);
 
   const hasData = aggregated.length > 0;
+
+  const cacheHitLabel = windowTotals.cacheHitRate === null
+    ? '—'
+    : `${windowTotals.cacheHitRate.toFixed(1)}%`;
 
   // Window label for stats display, e.g. "Last 30 days"
   const windowLabel = useMemo(() => {
@@ -185,7 +207,7 @@ export default function Dashboard({ config }: DashboardProps) {
       </div>
       <div className="content-body">
         {/* Stats row */}
-        <div className="stats-grid">
+        <div className="stats-grid dashboard-stats">
           <div className="stat-card">
             <div className="stat-label">{t('dashboard.totalCost')}</div>
             <div className="stat-value">{formatCost(windowTotals.totalCost)}</div>
@@ -202,10 +224,22 @@ export default function Dashboard({ config }: DashboardProps) {
             <div className="stat-change">{granularityLabels[granularity]}</div>
           </div>
           <div className="stat-card">
-            <div className="stat-label">{t('dashboard.cliVersion')}</div>
-            <div className="stat-value" style={{ fontSize: '18px' }}>{cliVersion}</div>
+            <div className="stat-label">{t('dashboard.inputTokens')}</div>
+            <div className="stat-value">{formatNumber(windowTotals.inputTokens)}</div>
+            <div className="stat-change">{windowLabel}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">{t('dashboard.outputTokens')}</div>
+            <div className="stat-value">{formatNumber(windowTotals.outputTokens)}</div>
+            <div className="stat-change">{windowLabel}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">{t('dashboard.cacheHitRate')}</div>
+            <div className="stat-value">{cacheHitLabel}</div>
             <div className="stat-change">
-              {t('dashboard.agent', { agent: quickAgent === ALL_AGENTS ? t('common.allAgents') : quickAgent })}
+              {windowTotals.cacheHitRate === null
+                ? windowLabel
+                : t('dashboard.cacheHitDetail', { tokens: formatNumber(windowTotals.cacheReadTokens) })}
             </div>
           </div>
         </div>
