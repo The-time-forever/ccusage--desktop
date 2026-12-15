@@ -1,12 +1,13 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useState, useId, useMemo } from 'react';
+import { usePicker } from '../hooks/use-picker';
 import { useI18n } from '@renderer/i18n';
 import { formatMonthYear, getWeekdayLabels } from '@renderer/i18n/format';
 
 interface DatePickerProps {
   value: string;
   onChange: (value: string) => void;
-  placeholder?: string;
-  id?: string;
+  label: string;
+  align?: 'left' | 'right';
 }
 
 function formatDate(y: number, m: number, d: number): string {
@@ -26,32 +27,18 @@ function isSameDay(a: Date, b: Date): boolean {
     && a.getDate() === b.getDate();
 }
 
-export default function DatePicker({ value, onChange, placeholder = 'YYYY-MM-DD', id }: DatePickerProps) {
+export default function DatePicker({ value, onChange, label, align = 'left' }: DatePickerProps) {
   const { language, t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const { root, trigger, panel, open, setOpen, dismiss } = usePicker(align);
+  const id = useId();
   const [viewDate, setViewDate] = useState(() => {
     const d = parseDate(value);
     return d ? new Date(d.getFullYear(), d.getMonth(), 1) : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   });
-  const containerRef = useRef<HTMLDivElement>(null);
   const weekdayLabels = useMemo(() => getWeekdayLabels(language), [language]);
 
   const today = new Date();
   const selected = parseDate(value);
-
-  const handleClickOutside = useCallback((e: MouseEvent) => {
-    if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-      setOpen(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (open) {
-      document.addEventListener('mousedown', handleClickOutside);
-      return () => document.removeEventListener('mousedown', handleClickOutside);
-    }
-    return undefined;
-  }, [open, handleClickOutside]);
 
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
@@ -80,35 +67,40 @@ export default function DatePicker({ value, onChange, placeholder = 'YYYY-MM-DD'
 
   const handleSelectDay = (d: number) => {
     onChange(formatDate(year, month, d));
-    setOpen(false);
+    dismiss();
   };
 
   const handleClear = () => {
     onChange('');
-    setOpen(false);
+    dismiss();
   };
 
   const handleToday = () => {
     const d = new Date();
     onChange(formatDate(d.getFullYear(), d.getMonth(), d.getDate()));
-    setOpen(false);
+    dismiss();
   };
 
   return (
-    <div ref={containerRef} style={{ position: 'relative' }}>
+    <div ref={root} className="picker">
       <button
         type="button"
-        className={`date-picker-trigger ${open ? 'date-picker-trigger-open' : ''}`}
+        ref={trigger}
+        className="date-picker-trigger"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        id={id}
+        aria-label={label + ' ' + value}
+        aria-controls={open ? id : undefined}
       >
-        <span className="date-picker-value">{value || placeholder}</span>
+        <span className="date-picker-value">{value || t('datePicker.placeholder')}</span>
+        <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18" />
+        </svg>
       </button>
 
       {open && (
-        <div className="date-picker-panel" role="dialog">
+        <div className="picker-panel date-picker-panel" ref={panel} id={id} role="dialog" aria-label={label}>
           <div className="date-picker-header">
             <button type="button" className="date-picker-nav" onClick={handlePrevMonth} aria-label={t('datePicker.previousMonth')}>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">

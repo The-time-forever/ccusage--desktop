@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { AppConfig } from '@shared/types';
-import { AVAILABLE_AGENTS, ALL_AGENTS } from '@shared/constants';
+import { ALL_AGENTS, AVAILABLE_AGENTS } from '@shared/constants';
 import {
   parseReportJson,
   formatCost,
@@ -17,7 +17,7 @@ import { useCachedReport } from '@renderer/hooks/use-cached-report';
 import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
 import HeatMapChart from '@renderer/components/charts/HeatMapChart';
-import SelectDropdown from '@renderer/components/SelectDropdown';
+import AgentSwitcher from '@renderer/components/AgentSwitcher';
 import { useI18n } from '@renderer/i18n';
 
 interface DashboardProps {
@@ -90,25 +90,10 @@ export default function Dashboard({ config }: DashboardProps) {
     return filterEntriesBySince(heatmapParsed.allEntries, heatmapSinceDate);
   }, [heatmapParsed, heatmapSinceDate]);
 
-  // Dynamically discovered agent list from the all-agent Heat Map data.
-  // Falls back to the hardcoded list when Heat Map data has not been loaded yet.
-  // Prepend 'all' option to allow viewing combined data across all agents.
-  const detectedAgents = useMemo(() => {
-    const agentList = (!heatmapParsed || heatmapEntries.length === 0)
-      ? [...AVAILABLE_AGENTS]
-      : (() => {
-          const agents = extractDetectedAgents(heatmapParsed.allEntries);
-          return agents.length > 0 ? agents : [...AVAILABLE_AGENTS];
-        })();
-    return [ALL_AGENTS, ...agentList] as readonly string[];
-  }, [heatmapParsed, heatmapEntries]);
-
-  // Ensure quickAgent stays valid when the dynamic list changes
-  useEffect(() => {
-    if (detectedAgents.length > 0 && !detectedAgents.includes(quickAgent)) {
-      setQuickAgent(ALL_AGENTS);
-    }
-  }, [detectedAgents, quickAgent]);
+  const detectedAgents = useMemo(
+    () => [...new Set([...AVAILABLE_AGENTS, ...extractDetectedAgents(heatmapEntries)])],
+    [heatmapEntries]
+  );
 
   // --- Trend / Bar chart data (granularity-scoped) ---
   const parsed = useMemo(() => {
@@ -128,12 +113,6 @@ export default function Dashboard({ config }: DashboardProps) {
     if (filteredEntries.length === 0) return [];
     return aggregateEntries(filteredEntries, granularity);
   }, [filteredEntries, granularity]);
-
-  useEffect(() => {
-    if (detectedAgents.length > 0 && !detectedAgents.includes(quickAgent)) {
-      setQuickAgent(ALL_AGENTS);
-    }
-  }, [detectedAgents, quickAgent]);
 
   // Compute windowed totals from the filtered entries so stats stay consistent
   // with the charts (which also use the filtered/aggregated data).
@@ -246,7 +225,7 @@ export default function Dashboard({ config }: DashboardProps) {
 
         {/* Granularity + refresh controls */}
         <div className="card">
-          <div className="card-header">
+          <div className="card-header sw-toolbar">
             <div className="card-title">{t('dashboard.usageOverview')}</div>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
               {lastUpdatedLabel && (
@@ -268,13 +247,7 @@ export default function Dashboard({ config }: DashboardProps) {
                 )}
                 {t('common.refresh')}
               </button>
-              <SelectDropdown
-                options={detectedAgents}
-                value={quickAgent}
-                onChange={setQuickAgent}
-                align="right"
-                formatLabel={(value) => value === ALL_AGENTS ? t('common.allAgents') : value}
-              />
+              <AgentSwitcher options={detectedAgents} value={quickAgent} onChange={setQuickAgent} />
             </div>
           </div>
 

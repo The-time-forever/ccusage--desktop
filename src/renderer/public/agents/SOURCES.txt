@@ -1,0 +1,10 @@
+Lobe Icons (@lobehub/icons-static-svg 1.107.0, MIT, see LICENSE.txt)
+https://github.com/lobehub/lobe-icons
+
+Additional project marks from their respective owners
+pi.svg https://pi.dev/favicon.svg
+droid.svg https://factory.com/favicon.svg
+dsh.svg https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/HEAD/apps/web/public/favicon.svg
+codebuff.png https://raw.githubusercontent.com/CodebuffAI/codebuff/66318e6a90d7de70353f12eeaf80b2c7058b8652/web/public/logo-icon.png
+zcode.png https://zcode.z.ai/favicon-48x48.png?v=20260707-transparent
+hermes.png https://web-assets.nousresearch.com/marketing/424255b4105eb989118a57abda7c73da37cc32d0/assets/hermes-agent/icon.png

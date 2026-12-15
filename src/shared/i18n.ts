@@ -13,6 +13,10 @@ const en = {
   'common.refresh': 'Refresh',
   'common.documentation': 'Documentation',
   'common.allAgents': 'All Agents',
+  'switch.find': 'Search agents…',
+  'switch.recent': 'Recent',
+  'switch.other': 'Other agents',
+  'switch.empty': 'No matching agents',
   'common.unknown': 'unknown',
   'common.none': 'None',
   'common.notFound': '(not found)',
@@ -208,6 +212,7 @@ const en = {
   'about.dep.electronBuilder': 'Packaging',
   'about.dep.electronUpdater': 'Auto-updates',
 
+  'datePicker.placeholder': 'YYYY-MM-DD',
   'datePicker.previousMonth': 'Previous month',
   'datePicker.nextMonth': 'Next month',
 
@@ -285,6 +290,10 @@ const zhCN: Record<TranslationKey, string> = {
   'common.refresh': '刷新',
   'common.documentation': '文档',
   'common.allAgents': '全部代理',
+  'switch.find': '搜索代理…',
+  'switch.recent': '最近使用',
+  'switch.other': '其他代理',
+  'switch.empty': '没有匹配的代理',
   'common.unknown': '未知',
   'common.none': '无',
   'common.notFound': '（未找到）',
@@ -477,6 +486,7 @@ const zhCN: Record<TranslationKey, string> = {
   'about.dep.electronBuilder': '打包工具',
   'about.dep.electronUpdater': '自动更新',
 
+  'datePicker.placeholder': 'YYYY-MM-DD',
   'datePicker.previousMonth': '上个月',
   'datePicker.nextMonth': '下个月',
 
