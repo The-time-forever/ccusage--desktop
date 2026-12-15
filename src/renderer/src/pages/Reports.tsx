@@ -6,6 +6,7 @@ import { parseReportJson, formatCost, formatNumber, extractDetectedAgents, compu
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
 import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
+import AgentSwitcher from '@renderer/components/AgentSwitcher';
 import SelectDropdown from '@renderer/components/SelectDropdown';
 import DatePicker from '@renderer/components/DatePicker';
 import { useI18n } from '@renderer/i18n';
@@ -185,11 +186,12 @@ export default function Reports(_props: ReportsProps) {
           <div className="form-row report-options-grid">
             <div className="form-group">
               <label className="form-label">{t('reports.agent')}</label>
-              <SelectDropdown
+              <AgentSwitcher
                 options={detectedAgents}
+                align="left"
+                label={t('reports.agent')}
                 value={agent}
                 onChange={setAgent}
-                formatLabel={(value) => value === ALL_AGENTS ? t('common.allAgents') : value}
               />
             </div>
             <div className="form-group">
@@ -198,7 +200,7 @@ export default function Reports(_props: ReportsProps) {
                 options={['', ...REPORT_PERIODS.map((p) => p.value)]}
                 value={period || ''}
                 onChange={(v) => setPeriod(v as ReportOptions['period'])}
-                placeholder={t('reports.noPeriod')}
+                label={t('reports.period')}
                 formatLabel={periodLabel}
               />
             </div>
@@ -207,7 +209,7 @@ export default function Reports(_props: ReportsProps) {
               <DatePicker
                 value={since}
                 onChange={setSince}
-                placeholder="YYYY-MM-DD"
+                label={t('reports.since')}
               />
             </div>
             <div className="form-group">
@@ -215,7 +217,8 @@ export default function Reports(_props: ReportsProps) {
               <DatePicker
                 value={until}
                 onChange={setUntil}
-                placeholder="YYYY-MM-DD"
+                label={t('reports.until')}
+                align="right"
               />
             </div>
           </div>

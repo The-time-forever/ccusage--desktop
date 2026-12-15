@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppConfig, UpdateStatus, SystemInfo } from '@shared/types';
 import { AVAILABLE_AGENTS, DEFAULT_CONFIG, ALL_AGENTS } from '@shared/constants';
 import { LANGUAGE_OPTIONS, getLanguageLabel } from '@shared/i18n';
+import AgentSwitcher from '@renderer/components/AgentSwitcher';
 import SelectDropdown from '@renderer/components/SelectDropdown';
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
 import { computeSinceDate, extractDetectedAgents, parseReportJson } from '@renderer/utils/chart-helpers';
@@ -188,12 +189,12 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
                 <h4>{t('settings.defaultAgent.title')}</h4>
                 <p>{t('settings.defaultAgent.body')}</p>
               </div>
-              <SelectDropdown
+              <AgentSwitcher
                 options={detectedAgents}
+                label={t('settings.defaultAgent.title')}
                 value={config.defaultAgent || DEFAULT_CONFIG.defaultAgent}
                 onChange={(v) => applyConfig({ defaultAgent: v })}
                 align="right"
-                formatLabel={(value) => value === ALL_AGENTS ? t('common.allAgents') : value}
               />
             </div>
 
@@ -203,6 +204,7 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
                 <p>{t('settings.language.body')}</p>
               </div>
               <SelectDropdown
+                label={t('settings.language.title')}
                 options={LANGUAGE_OPTIONS.map((option) => option.value)}
                 value={config.language}
                 onChange={(v) => applyConfig({ language: v as AppConfig['language'] })}
@@ -223,6 +225,8 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
                 <p>{t('settings.theme.body')}</p>
               </div>
               <SelectDropdown
+                label={t('settings.theme.title')}
+                themeIcons
                 options={['system', 'dark', 'light']}
                 value={config.theme}
                 onChange={(v) => applyConfig({ theme: v as AppConfig['theme'] })}
