@@ -25,6 +25,10 @@ export class TrayManager {
   }
 
   public createTray(): Tray | null {
+    if (this.tray) {
+      this.refreshMenu();
+      return this.tray;
+    }
     try {
       const iconPath = this.getTrayIconPath();
       const image = nativeImage.createFromPath(iconPath);

@@ -34,6 +34,13 @@ if (!isSingleInstance) {
 function initializeApp(): void {
   app.on('ready', () => {
     createServices();
+    // IPC handlers and the tray are process-wide resources: register them once
+    // here, not in createWindow(). On macOS the app stays alive after the last
+    // window closes and `activate` calls createWindow() again, which would
+    // otherwise throw "Attempted to register a second handler".
+    registerIpcHandlers(cliBridge, configManager, windowManager, autoUpdater, menuManager, trayManager);
+    const tray = trayManager.createTray();
+    windowManager.setTrayAvailable(tray !== null);
     createWindow();
     setupPostReady();
   });
@@ -88,9 +95,7 @@ function createWindow(): void {
   menuManager.setLanguage(config.language);
   menuManager.buildMenu();
   trayManager.setLanguage(config.language);
-  const tray = trayManager.createTray();
-  windowManager.setTrayAvailable(tray !== null);
-  registerIpcHandlers(cliBridge, configManager, windowManager, autoUpdater, menuManager, trayManager);
+  trayManager.refreshMenu();
 
   mainWindow.on('maximize', () => {
     mainWindow.webContents.send('window:state-changed', { maximized: true });
