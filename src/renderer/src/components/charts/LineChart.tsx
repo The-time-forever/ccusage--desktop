@@ -6,7 +6,7 @@ import {
   generateDateRange,
   type Granularity,
 } from '@renderer/utils/chart-helpers';
-import { FONT_DISPLAY } from '@renderer/utils/typography';
+import { FONT_DISPLAY, FONT_UI } from '@renderer/utils/typography';
 import { useI18n } from '@renderer/i18n';
 
 interface LineChartProps {
@@ -72,14 +72,14 @@ export default function LineChart({
         backgroundColor: '#FFFFFF',
         borderColor: '#E5E3DC',
         borderWidth: 1,
-        textStyle: { color: '#2D2A26', fontSize: 12 },
+        textStyle: { color: '#2D2A26', fontSize: 12, fontFamily: FONT_UI },
         extraCssText: 'box-shadow: 0 2px 8px rgba(45,42,38,0.08); border-radius: 8px;',
         axisPointer: { type: 'cross', lineStyle: { color: '#D5D2CA' } },
         valueFormatter: (v: number) => typeof v === 'number' ? v.toLocaleString() : String(v),
       },
       legend: {
         top: 18,
-        textStyle: { color: '#6B6660', fontSize: 11 },
+        textStyle: { color: '#6B6660', fontSize: 11, fontFamily: FONT_UI },
         itemWidth: 14,
         itemHeight: 8,
         itemGap: 12,

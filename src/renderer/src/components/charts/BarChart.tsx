@@ -6,7 +6,7 @@ import {
   generateDateRange,
   type Granularity,
 } from '@renderer/utils/chart-helpers';
-import { FONT_DISPLAY } from '@renderer/utils/typography';
+import { FONT_DISPLAY, FONT_UI } from '@renderer/utils/typography';
 import { useI18n } from '@renderer/i18n';
 
 interface BarChartProps {
@@ -112,7 +112,7 @@ export default function BarChart({
         backgroundColor: '#FFFFFF',
         borderColor: '#E5E3DC',
         borderWidth: 1,
-        textStyle: { color: '#2D2A26', fontSize: 12 },
+        textStyle: { color: '#2D2A26', fontSize: 12, fontFamily: FONT_UI },
         extraCssText: 'box-shadow: 0 2px 8px rgba(45,42,38,0.08); border-radius: 8px;',
         valueFormatter: (val: number) => val.toLocaleString(),
       },

@@ -52,11 +52,15 @@
   --transition-fast: 150ms ease;
   --transition-normal: 250ms ease;
 
-  /* Typography — Inter for body/UI, Source Serif 4 for titles and numbers */
-  --font-family: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-    'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-serif: 'Source Serif 4 Variable', 'Source Serif 4', 'Source Serif Pro', Georgia,
-    'Times New Roman', 'Songti SC', 'Noto Serif SC', serif;
+  /* Typography — Inter for body/UI, Source Serif 4 for titles and numbers.
+     Noto Sans/Serif SC are bundled so CJK glyphs render identically on every
+     OS instead of falling back to PingFang/Songti (macOS) or YaHei/SimSun
+     (Windows). */
+  --font-family: 'Inter Variable', 'Inter', 'Noto Sans SC Variable', -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  --font-serif: 'Source Serif 4 Variable', 'Source Serif 4', 'Source Serif Pro',
+    'Noto Serif SC Variable', Georgia, 'Times New Roman', 'Songti SC', 'Noto Serif SC', serif;
   --font-numeric: 'Source Serif 4 Variable', 'Source Serif 4', 'Source Serif Pro', Georgia,
     'Times New Roman', serif;
   --font-mono: 'SF Mono', Consolas, 'Liberation Mono', Menlo, monospace;
