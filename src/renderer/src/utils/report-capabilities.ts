@@ -3,6 +3,15 @@ import { createFallbackReportCapabilities } from '@shared/constants';
 
 const capabilityCache = new Map<string, ReportCapabilities>();
 const inflight = new Map<string, Promise<ReportCapabilities>>();
+/** Bumped on every cache clear so older in-flight requests cannot repopulate it. */
+let cacheEpoch = 0;
+
+/** Drop cached/in-flight renderer capabilities (e.g. after changing the CLI binary). */
+export function clearReportCapabilityCache(): void {
+  cacheEpoch += 1;
+  capabilityCache.clear();
+  inflight.clear();
+}
 
 export function reportCapabilityKey(
   agent: string | undefined,
@@ -40,15 +49,22 @@ export function loadReportCapabilities(
   const existing = inflight.get(key);
   if (existing) return existing;
 
+  const epoch = cacheEpoch;
   const request = window.electronAPI.cli
     .getReportCapabilities(agent, period)
     .catch(() => createFallbackReportCapabilities(agent, period))
     .then((capabilities) => {
-      capabilityCache.set(key, capabilities);
+      if (epoch === cacheEpoch) {
+        capabilityCache.set(key, capabilities);
+      }
       return capabilities;
     })
     .finally(() => {
-      inflight.delete(key);
+      // Only clear our own in-flight entry, and only if it belongs to the
+      // current epoch so a post-clear request is never removed prematurely.
+      if (epoch === cacheEpoch && inflight.get(key) === request) {
+        inflight.delete(key);
+      }
     });
 
   inflight.set(key, request);

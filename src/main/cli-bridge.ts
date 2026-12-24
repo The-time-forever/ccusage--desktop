@@ -233,6 +233,19 @@ export class CliBridge {
       };
     }
 
+    // Reject an explicitly requested period the command does not offer
+    // instead of silently running the capability resolver's fallback period.
+    if (options.period !== undefined && !capabilities.periodSupported) {
+      return {
+        success: false,
+        stdout: '',
+        stderr: '',
+        exitCode: 1,
+        durationMs: 0,
+        errorCode: 'invalidPeriod'
+      };
+    }
+
     // Server-side defense: never forward a flag the command's help does not
     // advertise. Shared with the renderer so previewed/executed commands match.
     const args = buildReportArgs(options, capabilities);

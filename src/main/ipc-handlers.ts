@@ -18,14 +18,14 @@ import {
   UpdateStatus
 } from '../shared/types';
 import { AVAILABLE_AGENTS, isReportPeriod } from '../shared/constants';
-import { isValidReportAgentName } from './report-help';
+import { ReportInputError, isValidReportAgentName } from './report-help';
 
 const REPORT_DATE_PATTERN = /^(?:\d{4}-\d{2}-\d{2}|\d{8})$/;
 
 function validateAgentInput(value: unknown): string | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   if (!isValidReportAgentName(value)) {
-    throw new Error('Invalid agent parameter.');
+    throw new ReportInputError('invalidAgent', 'Invalid agent parameter.');
   }
   return value;
 }
@@ -33,7 +33,7 @@ function validateAgentInput(value: unknown): string | undefined {
 function validatePeriodInput(value: unknown): ReportPeriod | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   if (!isReportPeriod(value)) {
-    throw new Error('Invalid period parameter.');
+    throw new ReportInputError('invalidPeriod', 'Invalid period parameter.');
   }
   return value;
 }
@@ -41,19 +41,21 @@ function validatePeriodInput(value: unknown): ReportPeriod | undefined {
 function validateDateInput(value: unknown, name: string): string | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   if (typeof value !== 'string' || value.length > 10 || !REPORT_DATE_PATTERN.test(value)) {
-    throw new Error(`Invalid ${name} parameter.`);
+    throw new ReportInputError('invalidOptions', `Invalid ${name} parameter.`);
   }
   return value;
 }
 
 function validateReportOptions(raw: unknown): ReportOptions {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error('Invalid report options.');
+    throw new ReportInputError('invalidOptions', 'Invalid report options.');
   }
   const input = raw as Record<string, unknown>;
   const allowed = new Set(['agent', 'period', 'since', 'until', 'project', 'json']);
   for (const key of Object.keys(input)) {
-    if (!allowed.has(key)) throw new Error(`Unknown report option: ${key}`);
+    if (!allowed.has(key)) {
+      throw new ReportInputError('invalidOptions', `Unknown report option: ${key}`);
+    }
   }
 
   const options: ReportOptions = {
@@ -69,12 +71,14 @@ function validateReportOptions(raw: unknown): ReportOptions {
       input.project.length > 1024 ||
       /[\u0000-\u001f\u007f]/.test(input.project)
     ) {
-      throw new Error('Invalid project parameter.');
+      throw new ReportInputError('invalidOptions', 'Invalid project parameter.');
     }
     options.project = input.project;
   }
   if (input.json !== undefined) {
-    if (typeof input.json !== 'boolean') throw new Error('Invalid json parameter.');
+    if (typeof input.json !== 'boolean') {
+      throw new ReportInputError('invalidOptions', 'Invalid json parameter.');
+    }
     options.json = input.json;
   }
   return options;
@@ -105,14 +109,14 @@ export function registerIpcHandlers(
     let validated: ReportOptions;
     try {
       validated = validateReportOptions(options);
-    } catch {
+    } catch (err) {
       return {
         success: false,
         stdout: '',
         stderr: '',
         exitCode: 1,
         durationMs: 0,
-        errorCode: 'invalidOptions'
+        errorCode: err instanceof ReportInputError ? err.errorCode : 'invalidOptions'
       };
     }
     return cliBridge.generateReport(validated);
