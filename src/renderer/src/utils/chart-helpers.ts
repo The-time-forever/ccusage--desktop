@@ -1,6 +1,20 @@
 import type { ReportJson, DayEntry, ModelBreakdown, ModelEntry, SummaryEntry } from '@shared/report-types';
 import type { Language } from '@shared/types';
 import { getMonthShortLabels } from '@renderer/i18n/format';
+import {
+  formatLocalDate,
+  getBucketKey,
+  getIsoWeekKey,
+  getIsoWeekStart,
+  getMonthKey,
+  isCurrentBucket,
+  isValidIsoDate,
+  parseLocalDate,
+  type ChartMetric,
+  type Granularity,
+} from './date-range';
+
+export type { ChartMetric, Granularity } from './date-range';
 
 export interface ParsedReport {
   totals: SummaryEntry;
@@ -190,6 +204,25 @@ export function formatNumber(v: number): string {
   return v.toLocaleString();
 }
 
+/** Axis tick formatting for estimated cost values. */
+export function formatCostTick(v: number): string {
+  if (v === 0) return '$0';
+  if (Math.abs(v) < 0.01) return `$${v.toFixed(4)}`;
+  return `$${v.toFixed(2)}`;
+}
+
+/** Escape text inserted into ECharts HTML tooltips. */
+export function escapeHtml(value: string): string {
+  const entities: Record<string, string> = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  };
+  return value.replace(/[&<>"']/g, (ch) => entities[ch] ?? ch);
+}
+
 export type HeatMapData = [number, number, number];
 
 /**
@@ -257,20 +290,6 @@ export interface CalendarHeatMapOptions {
 }
 
 const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** Parse a "YYYY-MM-DD" string into a local-midnight Date (avoids UTC off-by-one). */
-function parseLocalDate(s: string): Date {
-  const [y, m, d] = s.split('-').map(Number);
-  return new Date(y, (m ?? 1) - 1, d ?? 1);
-}
-
-/** Format a Date back to "YYYY-MM-DD" using local time. */
-function formatLocalDate(dt: Date): string {
-  const y = dt.getFullYear();
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 /**
  * Build a GitHub-style calendar heat map from DayEntry data.
@@ -361,8 +380,6 @@ export function buildCalendarHeatMapData(
 // Period aggregation helpers (daily / weekly / monthly)
 // ---------------------------------------------------------------------------
 
-export type Granularity = 'daily' | 'weekly' | 'monthly';
-
 /**
  * Sliding window sizes (fixed, not user-configurable).
  *
@@ -412,25 +429,10 @@ export interface AggregatedEntry {
   modelsUsed: string[];
 }
 
-/** ISO week key "YYYY-Www" for a date. */
-function isoWeekKey(dt: Date): string {
-  const tmp = new Date(Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()));
-  const dayNum = tmp.getUTCDay() || 7;
-  tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
-  const weekNo = Math.ceil(((tmp.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
-  return `${tmp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
-}
-
 /** Short label for a week key, e.g. "W32". */
 function weekShortLabel(key: string): string {
   const parts = key.split('-W');
   return `W${parts[1] ?? ''}`;
-}
-
-/** Month key "YYYY-MM". */
-function monthKey(dt: Date): string {
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
 }
 
 function monthShortLabel(key: string): string {
@@ -440,6 +442,39 @@ function monthShortLabel(key: string): string {
 
 function dayShortLabel(dt: Date): string {
   return `${MONTH_ABBR[dt.getMonth()]} ${dt.getDate()}`;
+}
+
+/**
+ * Readable label for a chart bucket key date. Uses the same date → label
+ * mapping as `aggregateEntries` and optionally marks the still-running
+ * current week/month.
+ */
+export function formatBucketLabel(
+  date: string,
+  granularity: Granularity,
+  options: { today?: string; inProgressLabel?: string } = {}
+): string {
+  if (!isValidIsoDate(date)) return date;
+  const dt = parseLocalDate(date);
+  const base =
+    granularity === 'daily'
+      ? dayShortLabel(dt)
+      : granularity === 'weekly'
+        ? weekShortLabel(getIsoWeekKey(date))
+        : monthShortLabel(getMonthKey(date));
+
+  if (
+    options.today &&
+    options.inProgressLabel &&
+    isCurrentBucket(date, granularity, options.today)
+  ) {
+    return `${base} (${options.inProgressLabel})`;
+  }
+  return base;
+}
+
+function cloneBreakdown(mb: ModelBreakdown): ModelBreakdown {
+  return { ...mb };
 }
 
 /**
@@ -455,7 +490,9 @@ function dayShortLabel(dt: Date): string {
  */
 export function aggregateEntries(entries: DayEntry[], granularity: Granularity): AggregatedEntry[] {
   if (entries.length === 0) return [];
-  const sorted = [...entries].filter((e) => e.date).sort((a, b) => (a.date! < b.date! ? -1 : 1));
+  const sorted = [...entries]
+    .filter((e) => e.date && isValidIsoDate(e.date))
+    .sort((a, b) => (a.date! < b.date! ? -1 : a.date! > b.date! ? 1 : 0));
 
   if (granularity === 'daily') {
     return sorted.map((e) => {
@@ -474,10 +511,10 @@ export function aggregateEntries(entries: DayEntry[], granularity: Granularity):
   }
 
   if (granularity === 'weekly') {
-    const buckets = new Map<string, AggregatedEntry & { _dt: Date }>();
+    const buckets = new Map<string, AggregatedEntry>();
     for (const e of sorted) {
-      const dt = parseLocalDate(e.date!);
-      const key = isoWeekKey(dt);
+      // Monday of the ISO week: identical to generateDateRange's weekly key.
+      const key = getBucketKey(e.date!, 'weekly');
       const bucket = buckets.get(key);
       if (bucket) {
         bucket.totalTokens += e.totalTokens ?? 0;
@@ -488,26 +525,24 @@ export function aggregateEntries(entries: DayEntry[], granularity: Granularity):
         for (const m of e.modelsUsed ?? []) if (!bucket.modelsUsed.includes(m)) bucket.modelsUsed.push(m);
       } else {
         buckets.set(key, {
-          date: formatLocalDate(startOfWeek(dt)),
-          label: weekShortLabel(key),
+          date: key,
+          label: weekShortLabel(getIsoWeekKey(e.date!)),
           totalTokens: e.totalTokens ?? 0,
           inputTokens: e.inputTokens ?? 0,
           outputTokens: e.outputTokens ?? 0,
           totalCost: e.totalCost ?? e.costUSD ?? 0,
-          modelBreakdowns: [...(e.modelBreakdowns ?? [])],
+          modelBreakdowns: (e.modelBreakdowns ?? []).map(cloneBreakdown),
           modelsUsed: [...(e.modelsUsed ?? [])],
-          _dt: dt,
         });
       }
     }
-    return [...buckets.values()].sort((a, b) => a.date < b.date ? -1 : 1).map(({ _dt, ...rest }) => rest);
+    return [...buckets.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
   }
 
   // monthly
   const buckets = new Map<string, AggregatedEntry>();
   for (const e of sorted) {
-    const dt = parseLocalDate(e.date!);
-    const key = monthKey(dt);
+    const key = getBucketKey(e.date!, 'monthly');
     const bucket = buckets.get(key);
     if (bucket) {
       bucket.totalTokens += e.totalTokens ?? 0;
@@ -518,24 +553,18 @@ export function aggregateEntries(entries: DayEntry[], granularity: Granularity):
       for (const m of e.modelsUsed ?? []) if (!bucket.modelsUsed.includes(m)) bucket.modelsUsed.push(m);
     } else {
       buckets.set(key, {
-        date: `${key}-01`,
-        label: monthShortLabel(key),
+        date: key,
+        label: monthShortLabel(getMonthKey(e.date!)),
         totalTokens: e.totalTokens ?? 0,
         inputTokens: e.inputTokens ?? 0,
         outputTokens: e.outputTokens ?? 0,
         totalCost: e.totalCost ?? e.costUSD ?? 0,
-        modelBreakdowns: [...(e.modelBreakdowns ?? [])],
+        modelBreakdowns: (e.modelBreakdowns ?? []).map(cloneBreakdown),
         modelsUsed: [...(e.modelsUsed ?? [])],
       });
     }
   }
   return [...buckets.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
-}
-
-function startOfWeek(dt: Date): Date {
-  const d = new Date(dt);
-  d.setDate(d.getDate() - d.getDay());
-  return d;
 }
 
 function mergeBreakdowns(target: ModelBreakdown[], source: ModelBreakdown[]): void {
@@ -548,7 +577,7 @@ function mergeBreakdowns(target: ModelBreakdown[], source: ModelBreakdown[]): vo
       existing.cacheCreationTokens = (existing.cacheCreationTokens ?? 0) + (src.cacheCreationTokens ?? 0);
       existing.cacheReadTokens = (existing.cacheReadTokens ?? 0) + (src.cacheReadTokens ?? 0);
     } else {
-      target.push({ ...src });
+      target.push(cloneBreakdown(src));
     }
   }
 }
@@ -565,7 +594,7 @@ function mergeBreakdowns(target: ModelBreakdown[], source: ModelBreakdown[]): vo
  * being skipped entirely.
  */
 export function generateDateRange(fromDate: string, toDate: string, granularity: Granularity): string[] {
-  if (!fromDate || !toDate || fromDate > toDate) return [];
+  if (!isValidIsoDate(fromDate) || !isValidIsoDate(toDate) || fromDate > toDate) return [];
 
   const from = parseLocalDate(fromDate);
   const to = parseLocalDate(toDate);
@@ -581,29 +610,20 @@ export function generateDateRange(fromDate: string, toDate: string, granularity:
   }
 
   if (granularity === 'weekly') {
-    const seen = new Set<string>();
-    const cursor = new Date(from);
+    // Include the partially covered first/last ISO week, keyed by its Monday.
+    const cursor = parseLocalDate(getIsoWeekStart(fromDate));
     while (cursor <= to) {
-      const key = isoWeekKey(cursor);
-      if (!seen.has(key)) {
-        seen.add(key);
-        result.push(formatLocalDate(startOfWeek(cursor)));
-      }
-      cursor.setDate(cursor.getDate() + 1);
+      result.push(formatLocalDate(cursor));
+      cursor.setDate(cursor.getDate() + 7);
     }
     return result;
   }
 
-  // monthly
-  const seen = new Set<string>();
-  const cursor = new Date(from);
+  // Monthly buckets keyed by the first day of the calendar month.
+  const cursor = new Date(from.getFullYear(), from.getMonth(), 1);
   while (cursor <= to) {
-    const key = monthKey(cursor);
-    if (!seen.has(key)) {
-      seen.add(key);
-      result.push(`${key}-01`);
-    }
-    cursor.setDate(cursor.getDate() + 1);
+    result.push(formatLocalDate(cursor));
+    cursor.setMonth(cursor.getMonth() + 1);
   }
   return result;
 }
@@ -638,6 +658,7 @@ export function buildTimeSeriesData(
 export function buildStackedBarData(
   entries: DayEntry[],
   fullRange?: string[],
+  metric: ChartMetric = 'tokens',
 ): { dates: string[]; models: string[]; series: Array<{ name: string; data: number[] }> } {
   const modelSet = new Set<string>();
   const grid = new Map<string, Map<string, number>>();
@@ -648,7 +669,13 @@ export function buildStackedBarData(
       modelSet.add(mb.modelName);
       const key = `${entry.date}|${mb.modelName}`;
       const existing = grid.get(key) ?? new Map();
-      existing.set('tokens', (existing.get('tokens') ?? 0) + mb.inputTokens + mb.outputTokens);
+      const amount =
+        metric === 'cost'
+          ? typeof mb.cost === 'number' && Number.isFinite(mb.cost)
+            ? mb.cost
+            : 0
+          : mb.inputTokens + mb.outputTokens;
+      existing.set(metric, (existing.get(metric) ?? 0) + amount);
       grid.set(key, existing);
     }
   }
@@ -664,7 +691,7 @@ export function buildStackedBarData(
 
   const series = models.map((model) => ({
     name: model,
-    data: dates.map((d) => grid.get(`${d}|${model}`)?.get('tokens') ?? 0),
+    data: dates.map((d) => grid.get(`${d}|${model}`)?.get(metric) ?? 0),
   }));
 
   return { dates, models, series };

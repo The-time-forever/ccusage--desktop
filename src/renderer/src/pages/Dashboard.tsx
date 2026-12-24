@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { AppConfig, CliExecutionResult, ReportOptions } from '@shared/types';
 import type { Translator } from '@shared/i18n';
 import { ALL_AGENTS, AVAILABLE_AGENTS } from '@shared/constants';
@@ -8,11 +8,27 @@ import {
   formatCost,
   formatNumber,
   aggregateEntries,
-  computeSinceDate,
   extractDetectedAgents,
+  type ChartMetric,
   type Granularity,
   type AggregatedEntry,
 } from '@renderer/utils/chart-helpers';
+import {
+  addDays,
+  getBucketIntersection,
+  getMonthStart,
+  getTodayLocalDate,
+  isValidIsoDate,
+  resolveDateRange,
+  type RangePreset,
+} from '@renderer/utils/date-range';
+import {
+  parseDashboardFilters,
+  persistDashboardFilters,
+  readStoredDashboardFilters,
+  serializeDashboardFilters,
+  type DashboardFilters,
+} from '@renderer/utils/dashboard-filters';
 import { cacheKey, relativeTime } from '@renderer/utils/report-cache';
 import {
   buildDayDetail,
@@ -28,6 +44,8 @@ import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
 import HeatMapChart from '@renderer/components/charts/HeatMapChart';
 import AgentSwitcher, { getAgentLabel } from '@renderer/components/AgentSwitcher';
+import DatePicker from '@renderer/components/DatePicker';
+import DayDetailContent from '@renderer/components/DayDetailContent';
 import DayDetailDialog from '@renderer/components/DayDetailDialog';
 import MonthDetailDialog from '@renderer/components/MonthDetailDialog';
 import ReportErrorState from '@renderer/components/ReportErrorState';
@@ -38,22 +56,16 @@ interface DashboardProps {
   config: AppConfig;
 }
 
-type ChartView = 'trend' | 'model';
 type LoadStatus = 'loading' | 'error' | 'ready';
 type IdleLoadStatus = LoadStatus | 'idle';
 type DetailTarget = { kind: 'day'; date: string } | { kind: 'month' } | null;
 
 const GRANULARITIES: Granularity[] = ['daily', 'weekly', 'monthly'];
+const RANGE_PRESETS: RangePreset[] = ['last7', 'last30', 'thisMonth', 'thisYear', 'custom'];
+const METRICS: ChartMetric[] = ['tokens', 'cost'];
 
 /** Fixed sliding window for the Heat Map: last 12 months (365 days inclusive). */
 const HEATMAP_WINDOW_DAYS = 365;
-
-function formatLocalDate(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 function deriveStatus(
   parsed: boolean,
@@ -145,66 +157,89 @@ function RefreshIcon() {
 }
 
 interface DashboardContentProps {
-  quickAgent: string;
-  onAgentChange: (agent: string) => void;
-  granularity: Granularity;
-  onGranularityChange: (granularity: Granularity) => void;
-  chartView: ChartView;
-  onChartViewChange: (view: ChartView) => void;
+  filters: DashboardFilters;
+  today: string;
+  onFiltersChange: (patch: Partial<DashboardFilters>) => void;
 }
 
 export default function Dashboard({ config }: DashboardProps) {
-  const [quickAgent, setQuickAgent] = useState(config.defaultAgent || ALL_AGENTS);
-  const [granularity, setGranularity] = useState<Granularity>('daily');
-  const [chartView, setChartView] = useState<ChartView>('trend');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const today = getTodayLocalDate();
+  const [filters, setFilters] = useState<DashboardFilters>(() =>
+    parseDashboardFilters(searchParams, readStoredDashboardFilters(), today, config.defaultAgent)
+  );
+
+  const updateFilters = useCallback((patch: Partial<DashboardFilters>) => {
+    setFilters((previous) => ({ ...previous, ...patch }));
+  }, []);
+
+  const queryString = useMemo(() => serializeDashboardFilters(filters).toString(), [filters]);
+
+  useEffect(() => {
+    persistDashboardFilters(filters);
+    if (searchParams.toString() !== queryString) {
+      setSearchParams(new URLSearchParams(queryString), { replace: true });
+    }
+  }, [filters, queryString, searchParams, setSearchParams]);
 
   // Remount the data view when the agent changes so every query starts from
   // its own cache/loading state instead of briefly showing the old agent.
   return (
     <DashboardContent
-      key={quickAgent}
-      quickAgent={quickAgent}
-      onAgentChange={setQuickAgent}
-      granularity={granularity}
-      onGranularityChange={setGranularity}
-      chartView={chartView}
-      onChartViewChange={setChartView}
+      key={filters.agent}
+      filters={filters}
+      today={today}
+      onFiltersChange={updateFilters}
     />
   );
 }
 
 function DashboardContent({
-  quickAgent,
-  onAgentChange,
-  granularity,
-  onGranularityChange,
-  chartView,
-  onChartViewChange,
+  filters,
+  today,
+  onFiltersChange,
 }: DashboardContentProps) {
   const { t, language } = useI18n();
   const navigate = useNavigate();
   const [detailTarget, setDetailTarget] = useState<DetailTarget>(null);
+
+  const {
+    agent: quickAgent,
+    rangePreset,
+    customSince,
+    customUntil,
+    granularity,
+    metric,
+    chartView,
+  } = filters;
 
   const granularityLabels: Record<Granularity, string> = {
     daily: t('dashboard.granularity.daily'),
     weekly: t('dashboard.granularity.weekly'),
     monthly: t('dashboard.granularity.monthly'),
   };
+  const rangePresetLabels: Record<RangePreset, string> = {
+    last7: t('dashboard.range.last7'),
+    last30: t('dashboard.range.last30'),
+    thisMonth: t('dashboard.range.thisMonth'),
+    thisYear: t('dashboard.range.thisYear'),
+    custom: t('dashboard.range.custom'),
+  };
+  const metricLabels: Record<ChartMetric, string> = {
+    tokens: t('dashboard.metricOption.tokens'),
+    cost: t('dashboard.metricOption.cost'),
+  };
 
-  const now = new Date();
-  const today = formatLocalDate(now);
-  const monthStart = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1));
-  const heatmapWindowStart = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() - (HEATMAP_WINDOW_DAYS - 1)
-  );
-  const heatmapSinceDate = formatLocalDate(heatmapWindowStart);
+  const monthStart = getMonthStart(today);
+  const heatmapSinceDate = addDays(today, -(HEATMAP_WINDOW_DAYS - 1));
   const agentOption = quickAgent === ALL_AGENTS ? undefined : quickAgent;
 
-  // Sliding window for the Trend/Bar charts. The fixed summary below never
-  // reads from this query, so changing the granularity only affects the chart.
-  const sinceDate = computeSinceDate(granularity);
+  const resolvedRange = useMemo(
+    () => resolveDateRange(rangePreset, today, { since: customSince, until: customUntil }),
+    [rangePreset, today, customSince, customUntil]
+  );
+  const fromDate = resolvedRange.from;
+  const toDate = resolvedRange.to;
 
   // --- Fixed summary query (month-to-date daily rows, always includes today) ---
   const summaryReportOptions = useMemo<ReportOptions>(
@@ -225,16 +260,16 @@ function DashboardContent({
     refresh: summaryRefresh,
   } = useCachedReport(summaryReportOptions);
 
-  // --- Trend / Bar chart query (scoped to the selected granularity window) ---
+  // --- Trend / Bar chart query (scoped to the resolved [from, to] range) ---
   const trendReportOptions = useMemo<ReportOptions>(
     () => ({
       agent: agentOption,
       period: 'daily',
       json: true,
-      since: sinceDate,
-      until: today,
+      since: fromDate,
+      until: toDate,
     }),
-    [agentOption, sinceDate, today]
+    [agentOption, fromDate, toDate]
   );
 
   const {
@@ -341,9 +376,9 @@ function DashboardContent({
   const trendEntries = useMemo(() => {
     if (!trendParsed) return [];
     return trendParsed.allEntries.filter(
-      (entry) => !!entry.date && entry.date >= sinceDate && entry.date <= today
+      (entry) => !!entry.date && entry.date >= fromDate && entry.date <= toDate
     );
-  }, [trendParsed, sinceDate, today]);
+  }, [trendParsed, fromDate, toDate]);
 
   const aggregated: AggregatedEntry[] = useMemo(() => {
     if (trendEntries.length === 0) return [];
@@ -352,6 +387,17 @@ function DashboardContent({
 
   const hasTrendData = aggregated.length > 0;
   const chartEntries = aggregated as unknown as import('@shared/report-types').DayEntry[];
+
+  const singleDayDetail = useMemo<DayDetail | null>(
+    () =>
+      fromDate === toDate
+        ? buildDayDetail(
+            fromDate,
+            trendEntries.filter((entry) => entry.date === fromDate)
+          )
+        : null,
+    [fromDate, toDate, trendEntries]
+  );
 
   // --- Heat map data (current agent, on-demand) ---
   const heatmapEntries = useMemo(() => {
@@ -380,7 +426,7 @@ function DashboardContent({
         summaryEntries.filter((entry) => entry.date === date)
       );
     }
-    if (trendReady && date >= sinceDate && date <= today) {
+    if (trendReady && date >= fromDate && date <= toDate) {
       return buildDayDetail(
         date,
         trendEntries.filter((entry) => entry.date === date)
@@ -401,7 +447,8 @@ function DashboardContent({
     today,
     trendReady,
     trendEntries,
-    sinceDate,
+    fromDate,
+    toDate,
     heatmapReady,
     heatmapEntries,
     heatmapSinceDate,
@@ -429,6 +476,47 @@ function DashboardContent({
   const closeDetail = useCallback(() => {
     setDetailTarget(null);
   }, []);
+
+  const handleRangePresetChange = useCallback(
+    (preset: RangePreset) => {
+      if (preset === 'custom' && (!isValidIsoDate(customSince) || !isValidIsoDate(customUntil))) {
+        onFiltersChange({ rangePreset: preset, customSince: fromDate, customUntil: toDate });
+        return;
+      }
+      onFiltersChange({ rangePreset: preset });
+    },
+    [customSince, customUntil, fromDate, toDate, onFiltersChange]
+  );
+
+  const handleSelectBucket = useCallback(
+    (date: string) => {
+      if (granularity === 'daily') {
+        openDayDetail(date);
+        return;
+      }
+      const intersection = getBucketIntersection(date, granularity, {
+        from: fromDate,
+        to: toDate,
+      });
+      if (!intersection) return;
+      onFiltersChange({
+        rangePreset: 'custom',
+        customSince: intersection.from,
+        customUntil: intersection.to,
+        granularity: 'daily',
+      });
+    },
+    [granularity, fromDate, toDate, onFiltersChange, openDayDetail]
+  );
+
+  const openFullReport = useCallback(() => {
+    const params = new URLSearchParams();
+    params.set('agent', quickAgent);
+    params.set('period', 'daily');
+    params.set('since', fromDate);
+    params.set('until', toDate);
+    navigate(`/reports?${params.toString()}`);
+  }, [navigate, quickAgent, fromDate, toDate]);
 
   const refreshingAll = summaryLoading || trendLoading || heatmapLoading;
 
@@ -526,18 +614,20 @@ function DashboardContent({
     monthRangeLabel
   );
 
-  const windowLabel = useMemo(() => {
-    switch (granularity) {
-      case 'daily':
-        return t('dashboard.window.daily');
-      case 'weekly':
-        return t('dashboard.window.weekly');
-      case 'monthly':
-        return t('dashboard.window.monthly');
-    }
-  }, [granularity, t]);
-
-  const trendSelectDate = granularity === 'daily' ? openDayDetail : undefined;
+  const actualRangeLabel =
+    fromDate === toDate
+      ? formatDisplayDate(language, fromDate)
+      : `${formatDisplayDate(language, fromDate)} – ${formatDisplayDate(language, toDate)}`;
+  const rangeSummary = `${rangePresetLabels[rangePreset]} · ${actualRangeLabel}`;
+  const rangeProblemText =
+    resolvedRange.problem === 'incompleteCustom'
+      ? t('dashboard.range.incompleteCustom')
+      : resolvedRange.problem === 'reversedCustom'
+        ? t('dashboard.range.reversedCustom', {
+            from: formatDisplayDate(language, fromDate),
+            to: formatDisplayDate(language, toDate),
+          })
+        : null;
 
   return (
     <>
@@ -552,7 +642,7 @@ function DashboardContent({
             <AgentSwitcher
               options={detectedAgents}
               value={quickAgent}
-              onChange={onAgentChange}
+              onChange={(agent) => onFiltersChange({ agent })}
               label={t('dashboard.agent')}
             />
           </div>
@@ -677,27 +767,114 @@ function DashboardContent({
         <div className="card">
           <div className="card-header">
             <div className="card-title">{t('dashboard.usageOverview')}</div>
-            <span className="cache-timestamp">{windowLabel}</span>
+            <div className="card-header-actions">
+              <span className="cache-timestamp">{rangeSummary}</span>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={openFullReport}
+              >
+                {t('dashboard.openFullReport')}
+              </button>
+            </div>
           </div>
 
-          <div
-            className="granularity-tabs"
-            role="tablist"
-            aria-label={t('dashboard.granularityLabel')}
-          >
-            {GRANULARITIES.map((g) => (
-              <button
-                key={g}
-                type="button"
-                role="tab"
-                aria-selected={granularity === g}
-                className={`granularity-tab ${granularity === g ? 'active' : ''}`}
-                onClick={() => onGranularityChange(g)}
+          <div className="trend-controls">
+            <div className="trend-control">
+              <span className="trend-control-label">{t('dashboard.rangeLabel')}</span>
+              <div
+                className="granularity-tabs trend-preset-tabs"
+                role="group"
+                aria-label={t('dashboard.rangeLabel')}
               >
-                {granularityLabels[g]}
-              </button>
-            ))}
+                {RANGE_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={rangePreset === preset}
+                    className={`granularity-tab ${rangePreset === preset ? 'active' : ''}`}
+                    onClick={() => handleRangePresetChange(preset)}
+                  >
+                    {rangePresetLabels[preset]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {rangePreset === 'custom' && (
+              <div className="trend-custom-range">
+                <div className="trend-control">
+                  <span className="trend-control-label">{t('reports.since')}</span>
+                  <div className="trend-date-picker">
+                    <DatePicker
+                      value={customSince}
+                      onChange={(date) => onFiltersChange({ customSince: date })}
+                      label={t('reports.since')}
+                    />
+                  </div>
+                </div>
+                <div className="trend-control">
+                  <span className="trend-control-label">{t('reports.until')}</span>
+                  <div className="trend-date-picker">
+                    <DatePicker
+                      value={customUntil}
+                      onChange={(date) => onFiltersChange({ customUntil: date })}
+                      label={t('reports.until')}
+                      align="right"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="trend-control">
+              <span className="trend-control-label">{t('dashboard.granularityLabel')}</span>
+              <div
+                className="granularity-tabs"
+                role="group"
+                aria-label={t('dashboard.granularityLabel')}
+              >
+                {GRANULARITIES.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    aria-pressed={granularity === g}
+                    className={`granularity-tab ${granularity === g ? 'active' : ''}`}
+                    onClick={() => onFiltersChange({ granularity: g })}
+                  >
+                    {granularityLabels[g]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="trend-control">
+              <span className="trend-control-label">{t('dashboard.metricLabel')}</span>
+              <div
+                className="granularity-tabs"
+                role="group"
+                aria-label={t('dashboard.metricLabel')}
+              >
+                {METRICS.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={metric === option}
+                    className={`granularity-tab ${metric === option ? 'active' : ''}`}
+                    onClick={() => onFiltersChange({ metric: option })}
+                  >
+                    {metricLabels[option]}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
+
+          {rangeProblemText && (
+            <p className="trend-range-warning" role="status">
+              {rangeProblemText}
+            </p>
+          )}
 
           {trendStatus === 'loading' ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
@@ -710,6 +887,16 @@ function DashboardContent({
               retrying={trendLoading}
               onRetry={() => void trendRefresh()}
             />
+          ) : fromDate === toDate && singleDayDetail ? (
+            <div className="chart-main day-detail-inline">
+              <div className="day-detail-inline-header">
+                <div className="card-title">{t('dashboard.dayDetail.title')}</div>
+                <span className="cache-timestamp">
+                  {formatDisplayDate(language, fromDate)}
+                </span>
+              </div>
+              <DayDetailContent detail={singleDayDetail} />
+            </div>
           ) : !hasTrendData ? (
             <div className="empty-state">
               <div className="empty-state-icon">
@@ -733,7 +920,7 @@ function DashboardContent({
                   role="tab"
                   aria-selected={chartView === 'trend'}
                   className={`chart-view-tab ${chartView === 'trend' ? 'active' : ''}`}
-                  onClick={() => onChartViewChange('trend')}
+                  onClick={() => onFiltersChange({ chartView: 'trend' })}
                 >
                   {t('dashboard.trend')}
                 </button>
@@ -742,7 +929,7 @@ function DashboardContent({
                   role="tab"
                   aria-selected={chartView === 'model'}
                   className={`chart-view-tab ${chartView === 'model' ? 'active' : ''}`}
-                  onClick={() => onChartViewChange('model')}
+                  onClick={() => onFiltersChange({ chartView: 'model' })}
                 >
                   {t('dashboard.byModel')}
                 </button>
@@ -753,29 +940,41 @@ function DashboardContent({
                   <LineChart
                     entries={chartEntries}
                     height={360}
-                    fromDate={sinceDate}
-                    toDate={today}
+                    fromDate={fromDate}
+                    toDate={toDate}
                     granularity={granularity}
-                    onSelectDate={trendSelectDate}
+                    metric={metric}
+                    today={today}
+                    onSelectDate={handleSelectBucket}
                   />
                 )}
                 {chartView === 'model' && (
                   <BarChart
                     entries={chartEntries}
                     height={360}
-                    title={t('chart.tokenUsageByModel', {
-                      granularity: granularityLabels[granularity],
-                    })}
-                    fromDate={sinceDate}
-                    toDate={today}
+                    title={
+                      metric === 'cost'
+                        ? t('chart.costUsageByModel', {
+                            granularity: granularityLabels[granularity],
+                          })
+                        : t('chart.tokenUsageByModel', {
+                            granularity: granularityLabels[granularity],
+                          })
+                    }
+                    fromDate={fromDate}
+                    toDate={toDate}
                     granularity={granularity}
-                    onSelectDate={trendSelectDate}
+                    metric={metric}
+                    today={today}
+                    onSelectDate={handleSelectBucket}
                   />
                 )}
               </div>
-              {granularity === 'daily' && (
-                <p className="chart-hint">{t('dashboard.clickDayHint')}</p>
-              )}
+              <p className="chart-hint">
+                {granularity === 'daily'
+                  ? t('dashboard.clickDayHint')
+                  : t('dashboard.clickBucketHint')}
+              </p>
             </div>
           )}
         </div>
@@ -879,7 +1078,7 @@ function DashboardContent({
             <div className="card-title">{t('dashboard.quickActions')}</div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-            <button type="button" className="btn btn-secondary" onClick={() => navigate('/reports')}>
+            <button type="button" className="btn btn-secondary" onClick={openFullReport}>
               {t('dashboard.generateReport')}
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => navigate('/agents')}>

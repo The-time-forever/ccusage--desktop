@@ -3,7 +3,13 @@ import ReactECharts from 'echarts-for-react';
 import type { DayEntry } from '@shared/report-types';
 import {
   buildStackedBarData,
+  escapeHtml,
+  formatBucketLabel,
+  formatCost,
+  formatCostTick,
+  formatNumber,
   generateDateRange,
+  type ChartMetric,
   type Granularity,
 } from '@renderer/utils/chart-helpers';
 import { FONT_DISPLAY, FONT_UI } from '@renderer/utils/typography';
@@ -17,8 +23,19 @@ interface BarChartProps {
   fromDate?: string;
   toDate?: string;
   granularity?: Granularity;
-  /** Called with the clicked category date (YYYY-MM-DD). */
+  /** Single metric selection; defaults to tokens for Reports compatibility. */
+  metric?: ChartMetric;
+  /** Local today date used to mark the current unfinished week/month. */
+  today?: string;
+  /** Called with the clicked bucket key date (YYYY-MM-DD). */
   onSelectDate?: (date: string) => void;
+}
+
+interface BarTooltipItem {
+  axisValue?: unknown;
+  seriesName?: unknown;
+  value?: unknown;
+  marker?: unknown;
 }
 
 // Low-saturation warm/neutral palette
@@ -36,11 +53,17 @@ export default function BarChart({
   fromDate,
   toDate,
   granularity = 'daily',
+  metric = 'tokens',
+  today,
   onSelectDate,
 }: BarChartProps) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
-  const displayTitle = title ?? t('chart.dailyTokenUsageByModel');
+  const displayTitle =
+    title ??
+    (metric === 'cost'
+      ? t('chart.dailyCostUsageByModel')
+      : t('chart.dailyTokenUsageByModel'));
   const otherLabel = t('chart.other');
   const onEvents = useMemo(() => {
     if (!onSelectDate) return undefined;
@@ -59,8 +82,8 @@ export default function BarChart({
   );
 
   const { dates, series } = useMemo(
-    () => buildStackedBarData(entries, fullRange),
-    [entries, fullRange]
+    () => buildStackedBarData(entries, fullRange, metric),
+    [entries, fullRange, metric]
   );
 
   // Aggregate per-model totals for legend ordering (Top N + "Other")
@@ -109,6 +132,15 @@ export default function BarChart({
       };
     }
 
+    const isCost = metric === 'cost';
+    const inProgressLabel = today ? t('chart.inProgress') : undefined;
+    const labels = new Map(
+      dates.map((date) => [
+        date,
+        formatBucketLabel(date, granularity, { today, inProgressLabel }),
+      ])
+    );
+
     // Adaptive label layout — more data points → more rotation + thinning
     const labelRotate = dates.length > 14 ? 45 : dates.length > 7 ? 20 : 0;
     const labelInterval = dates.length > 20
@@ -127,7 +159,25 @@ export default function BarChart({
         borderWidth: 1,
         textStyle: { color: '#2D2A26', fontSize: 12, fontFamily: FONT_UI },
         extraCssText: 'box-shadow: 0 2px 8px rgba(45,42,38,0.08); border-radius: 8px;',
-        valueFormatter: (val: number) => val.toLocaleString(),
+        formatter: (params: unknown) => {
+          const items = Array.isArray(params) ? params : [params];
+          const first = items[0] as BarTooltipItem | undefined;
+          const axisValue = typeof first?.axisValue === 'string' ? first.axisValue : '';
+          const label = axisValue ? (labels.get(axisValue) ?? axisValue) : '';
+          const header = isCost ? `${label} · ${t('chart.estimatedCost')}` : label;
+          const rows = items
+            .map((raw) => {
+              const item = raw as BarTooltipItem | undefined;
+              const name = typeof item?.seriesName === 'string' ? item.seriesName : '';
+              const rawValue = item?.value;
+              const value = typeof rawValue === 'number' ? rawValue : Number(rawValue ?? 0);
+              const formatted = isCost ? formatCost(value) : formatNumber(value);
+              const marker = typeof item?.marker === 'string' ? item.marker : '';
+              return `<div>${marker}${escapeHtml(name)}: ${escapeHtml(formatted)}</div>`;
+            })
+            .join('');
+          return `<div style="font-weight:600;margin-bottom:2px">${escapeHtml(header)}</div>${rows}`;
+        },
       },
       legend: { show: false },
       grid: {
@@ -147,24 +197,27 @@ export default function BarChart({
           rotate: labelRotate,
           interval: labelInterval,
           margin: 6,
+          formatter: (value: string) => labels.get(value) ?? value,
         },
         axisLine: { lineStyle: { color: '#E5E3DC' } },
         axisTick: { show: false },
       },
       yAxis: {
         type: 'value',
-        name: t('chart.tokens'),
+        name: isCost ? t('chart.estimatedCostAxis') : t('chart.tokens'),
         nameTextStyle: { color: '#9B9690', fontSize: 11, fontFamily: FONT_DISPLAY },
         axisLabel: {
           color: '#9B9690',
           fontSize: 11,
           fontFamily: FONT_DISPLAY,
           margin: 4,
-          formatter: (v: number) => {
-            if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-            if (v >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
-            return String(v);
-          },
+          formatter: isCost
+            ? (v: number) => formatCostTick(v)
+            : (v: number) => {
+                if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+                if (v >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
+                return String(v);
+              },
         },
         axisLine: { show: false },
         axisTick: { show: false },
@@ -182,7 +235,10 @@ export default function BarChart({
         },
       })),
     };
-  }, [dates, visibleSeries, otherLabel, t]);
+  }, [dates, visibleSeries, otherLabel, metric, granularity, today, t]);
+
+  const formatLegendValue = (value: number): string =>
+    metric === 'cost' ? formatCost(value) : formatNumber(value);
 
   return (
     <div>
@@ -241,7 +297,7 @@ export default function BarChart({
                   fontVariantNumeric: 'tabular-nums lining-nums',
                 }}
               >
-                ({val.toLocaleString()})
+                ({formatLegendValue(val)})
               </span>
             </span>
           );

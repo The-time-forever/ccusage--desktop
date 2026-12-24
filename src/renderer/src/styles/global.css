@@ -1700,7 +1700,84 @@ h4 {
   font-variant-numeric: tabular-nums;
 }
 
+.trend-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 18px;
+  margin-bottom: 16px;
+}
+
+.trend-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.trend-control-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.trend-control .granularity-tabs {
+  margin-bottom: 0;
+}
+
+.trend-preset-tabs {
+  flex-wrap: wrap;
+}
+
+.trend-custom-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 12px;
+}
+
+.trend-date-picker {
+  width: 150px;
+  max-width: 100%;
+}
+
+.trend-date-picker .picker,
+.trend-date-picker .date-picker-trigger {
+  width: 100%;
+}
+
+.trend-range-warning {
+  margin: -6px 0 14px;
+  font-size: 12px;
+  color: var(--accent-warning);
+}
+
+.day-detail-inline {
+  padding: 14px;
+}
+
+.day-detail-inline-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
 @media (max-width: 700px) {
+  .trend-date-picker {
+    width: 100%;
+  }
+
+  .trend-custom-range {
+    width: 100%;
+  }
+
+  .trend-custom-range .trend-control {
+    flex: 1 1 140px;
+  }
+
   .dashboard-header {
     align-items: flex-start;
   }
