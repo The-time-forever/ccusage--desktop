@@ -23,18 +23,11 @@ export interface ReportTableModel {
   rows: ReportTableRow[];
 }
 
-export type ReportSortDirection = 'asc' | 'desc';
-
-export interface ReportSortState {
-  key: string;
-  direction: ReportSortDirection;
-}
-
-function isFiniteNumber(value: unknown): value is number {
+export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function isMissingCell(value: ReportTableCell): boolean {
+export function isMissingCell(value: ReportTableCell): boolean {
   return (
     value === null ||
     value === undefined ||
@@ -631,66 +624,4 @@ export function buildReportTable(
     columns: buildEntryColumns(period, entries, t),
     rows: entries.map((entry, index) => ({ kind: 'entry', entry, index })),
   };
-}
-
-export function sortReportRows(
-  rows: ReportTableRow[],
-  columns: ReportTableColumn[],
-  sort: ReportSortState | null
-): ReportTableRow[] {
-  if (!sort) return rows;
-  const column = columns.find((item) => item.key === sort.key);
-  if (!column) return rows;
-
-  const direction = sort.direction === 'asc' ? 1 : -1;
-  const decorated = rows.map((row, order) => ({ row, order }));
-  decorated.sort((left, right) => {
-    const a = column.raw(left.row);
-    const b = column.raw(right.row);
-    const aMissing =
-      isMissingCell(a) || (column.kind === 'number' && !isFiniteNumber(a));
-    const bMissing =
-      isMissingCell(b) || (column.kind === 'number' && !isFiniteNumber(b));
-    if (aMissing && bMissing) return left.order - right.order;
-    if (aMissing) return 1;
-    if (bMissing) return -1;
-
-    let comparison: number;
-    if (column.kind === 'number') {
-      comparison = Number(a) - Number(b);
-    } else {
-      comparison = String(a).localeCompare(String(b));
-    }
-    if (comparison === 0) return left.order - right.order;
-    return comparison * direction;
-  });
-  return decorated.map((item) => item.row);
-}
-
-function escapeCsvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
-  }
-  return value;
-}
-
-/**
- * Build a CSV document from the current columns and row order. Cells use the
- * exact same formatter strings as the visible table, and a UTF-8 BOM is added
- * so Excel opens the file with the right encoding.
- */
-export function buildReportCsv(
-  columns: ReportTableColumn[],
-  rows: ReportTableRow[]
-): string {
-  const lines: string[] = [];
-  lines.push(columns.map((column) => escapeCsvCell(column.label)).join(','));
-  for (const row of rows) {
-    lines.push(
-      columns
-        .map((column) => escapeCsvCell(column.format(column.raw(row))))
-        .join(',')
-    );
-  }
-  return `\uFEFF${lines.join('\r\n')}\r\n`;
 }

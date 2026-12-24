@@ -98,6 +98,46 @@ function RefreshIcon() {
   );
 }
 
+interface SummaryCardProps {
+  label: string;
+  value: string;
+  fullValue: string;
+  dateLabel: string;
+  ariaLabel: string;
+  title: string;
+  disabled: boolean;
+  onOpen: () => void;
+}
+
+function SummaryCard({
+  label,
+  value,
+  fullValue,
+  dateLabel,
+  ariaLabel,
+  title,
+  disabled,
+  onOpen,
+}: SummaryCardProps) {
+  return (
+    <button
+      type="button"
+      className="stat-card stat-card-button summary-card"
+      onClick={onOpen}
+      disabled={disabled}
+      title={title}
+      aria-label={ariaLabel}
+    >
+      <span className="stat-label">{label}</span>
+      <span className="stat-value">{value}</span>
+      <span className="stat-change">{dateLabel}</span>
+      <span className="summary-card-full" aria-hidden="true">
+        {fullValue}
+      </span>
+    </button>
+  );
+}
+
 interface DashboardContentProps {
   filters: DashboardFilters;
   today: string;
@@ -791,42 +831,36 @@ function DashboardContent({
 
         {/* Fixed summary: today + month-to-date, independent of chart range */}
         <div className="stats-grid dashboard-stats">
-          <button
-            type="button"
-            className="stat-card stat-card-button"
-            onClick={() => openDayDetail(today)}
-            disabled={!summaryReady}
+          <SummaryCard
+            label={t('dashboard.todayTokens')}
+            value={todayTokensValue}
+            fullValue={todayTokensFull}
+            dateLabel={todayDateLabel}
+            ariaLabel={todayTokensAria}
             title={cardTitle(todayTokensAria)}
-            aria-label={todayTokensAria}
-          >
-            <span className="stat-label">{t('dashboard.todayTokens')}</span>
-            <span className="stat-value">{todayTokensValue}</span>
-            <span className="stat-change">{todayDateLabel}</span>
-          </button>
-          <button
-            type="button"
-            className="stat-card stat-card-button"
-            onClick={() => openDayDetail(today)}
             disabled={!summaryReady}
+            onOpen={() => openDayDetail(today)}
+          />
+          <SummaryCard
+            label={t('dashboard.todayEstimatedCost')}
+            value={todayCostValue}
+            fullValue={todayCostFull}
+            dateLabel={todayDateLabel}
+            ariaLabel={todayCostAria}
             title={cardTitle(todayCostAria)}
-            aria-label={todayCostAria}
-          >
-            <span className="stat-label">{t('dashboard.todayEstimatedCost')}</span>
-            <span className="stat-value">{todayCostValue}</span>
-            <span className="stat-change">{todayDateLabel}</span>
-          </button>
-          <button
-            type="button"
-            className="stat-card stat-card-button"
-            onClick={openMonthDetail}
             disabled={!summaryReady}
+            onOpen={() => openDayDetail(today)}
+          />
+          <SummaryCard
+            label={t('dashboard.monthEstimatedCost')}
+            value={monthCostValue}
+            fullValue={monthCostFull}
+            dateLabel={monthRangeLabel}
+            ariaLabel={monthCostAria}
             title={cardTitle(monthCostAria)}
-            aria-label={monthCostAria}
-          >
-            <span className="stat-label">{t('dashboard.monthEstimatedCost')}</span>
-            <span className="stat-value">{monthCostValue}</span>
-            <span className="stat-change">{monthRangeLabel}</span>
-          </button>
+            disabled={!summaryReady}
+            onOpen={openMonthDetail}
+          />
         </div>
 
         {/* Today's breakdown: input / output / cache read / cache write */}

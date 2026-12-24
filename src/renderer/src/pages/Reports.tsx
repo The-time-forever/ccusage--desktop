@@ -23,12 +23,12 @@ import {
   getReportTotals,
   type Granularity,
 } from '@renderer/utils/chart-helpers';
+import { buildReportTable } from '@renderer/utils/report-table';
 import {
-  buildReportCsv,
-  buildReportTable,
   sortReportRows,
   type ReportSortState,
-} from '@renderer/utils/report-table';
+} from '@renderer/utils/report-table-sort';
+import { buildReportCsv } from '@renderer/utils/report-table-csv';
 import {
   getCachedReportCapabilities,
   loadReportCapabilities,
