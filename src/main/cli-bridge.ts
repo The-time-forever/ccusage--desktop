@@ -12,6 +12,10 @@ import { isReportPeriod } from '../shared/constants';
 import { buildReportArgs } from '../shared/report-request';
 import { ReportCapabilityResolver } from './report-help';
 import { ReportInputError, isValidReportAgentName } from './report-input';
+import {
+  ReportRequestScheduler,
+  type ReportSchedulerStats
+} from './report-scheduler';
 
 /**
  * Kernel provenance, written by scripts/stage-kernel.mjs next to the binary.
@@ -31,15 +35,19 @@ export class CliBridge {
   private binaryPath: string;
   private isDev: boolean;
   private readonly capabilityResolver: ReportCapabilityResolver;
+  private readonly reportScheduler: ReportRequestScheduler;
+  private readonly capabilityRequests = new Map<string, Promise<ReportCapabilities>>();
 
   constructor() {
     this.isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
     this.binaryPath = this.resolveBinaryPath();
     this.capabilityResolver = new ReportCapabilityResolver((args) => this.execute(args));
+    this.reportScheduler = new ReportRequestScheduler();
   }
 
   private clearCapabilityCaches(): void {
     this.capabilityResolver.clearCapabilityCaches();
+    this.capabilityRequests.clear();
   }
 
   /**
@@ -246,7 +254,10 @@ export class CliBridge {
     // Server-side defense: never forward a flag the command's help does not
     // advertise. Shared with the renderer so previewed/executed commands match.
     const args = buildReportArgs(options, capabilities);
-    return this.execute(args);
+    // Coalesce identical in-flight reports (e.g. rapid dashboard toggles) and
+    // bound how many CLI processes run at once.
+    const key = JSON.stringify(args);
+    return this.reportScheduler.run(key, () => this.execute(args));
   }
 
   public async getVersion(): Promise<string> {
@@ -267,7 +278,29 @@ export class CliBridge {
     agent?: string,
     period?: string
   ): Promise<ReportCapabilities> {
-    return this.capabilityResolver.getReportCapabilities(agent, period);
+    // Share concurrent discovery for the same query so cold duplicate calls do
+    // not each spawn the same `--help` processes. Settled entries are dropped
+    // so the resolver's own cache (or a binary-path change) stays authoritative.
+    const key = `${agent ?? ''}\u0000${period ?? ''}`;
+    const existing = this.capabilityRequests.get(key);
+    if (existing) {
+      return existing;
+    }
+
+    const request = this.capabilityResolver.getReportCapabilities(agent, period);
+    this.capabilityRequests.set(key, request);
+    const clear = (): void => {
+      if (this.capabilityRequests.get(key) === request) {
+        this.capabilityRequests.delete(key);
+      }
+    };
+    request.then(clear, clear);
+    return request;
+  }
+
+  /** Diagnostic snapshot for the report request scheduler. */
+  public getReportSchedulerStats(): ReportSchedulerStats {
+    return this.reportScheduler.getStats();
   }
 
   public async getHelp(): Promise<string> {
