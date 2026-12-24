@@ -215,7 +215,8 @@ const stub: ElectronAPI = {
     toggleAlwaysOnTop: async () => false,
     isAlwaysOnTop: async () => false,
     isMaximized: async () => false,
-    onStateChanged: noopCleanup as () => () => void
+    onStateChanged: noopCleanup as () => () => void,
+    onResumed: noopCleanup
   },
   update: {
     check: async () => mockUpdateStatus,

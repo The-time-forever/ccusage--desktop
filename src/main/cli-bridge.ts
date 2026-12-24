@@ -4,6 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import {
+  CliErrorCode,
   CliExecutionResult,
   ReportCapabilities,
   ReportOptionSupport,
@@ -72,6 +73,17 @@ export function parseSupportedAgents(helpText: string): string[] {
 }
 
 const AGENT_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+
+/** Report-input failure carrying a stable code so the renderer can localize it. */
+class ReportInputError extends Error {
+  constructor(
+    public readonly errorCode: CliErrorCode,
+    message: string
+  ) {
+    super(message);
+    this.name = 'ReportInputError';
+  }
+}
 
 /** Validate a renderer-supplied agent adapter name before using it as an argument. */
 export function isValidReportAgentName(value: unknown): value is string {
@@ -322,18 +334,20 @@ export class CliBridge {
       return {
         success: false,
         stdout: '',
-        stderr: 'Invalid agent option.',
+        stderr: '',
         exitCode: 1,
-        durationMs: 0
+        durationMs: 0,
+        errorCode: 'invalidAgent'
       };
     }
     if (options.period !== undefined && !isReportPeriod(options.period)) {
       return {
         success: false,
         stdout: '',
-        stderr: 'Invalid report period.',
+        stderr: '',
         exitCode: 1,
-        durationMs: 0
+        durationMs: 0,
+        errorCode: 'invalidPeriod'
       };
     }
 
@@ -341,12 +355,14 @@ export class CliBridge {
     try {
       capabilities = await this.getReportCapabilities(options.agent, options.period);
     } catch (err) {
+      const errorCode = err instanceof ReportInputError ? err.errorCode : undefined;
       return {
         success: false,
         stdout: '',
-        stderr: err instanceof Error ? err.message : String(err),
+        stderr: errorCode ? '' : err instanceof Error ? err.message : String(err),
         exitCode: 1,
-        durationMs: 0
+        durationMs: 0,
+        ...(errorCode ? { errorCode } : {})
       };
     }
 
@@ -408,10 +424,10 @@ export class CliBridge {
     period?: string
   ): Promise<ReportCapabilities> {
     if (agent !== undefined && !isValidReportAgentName(agent)) {
-      throw new Error('Invalid agent parameter.');
+      throw new ReportInputError('invalidAgent', 'Invalid agent parameter.');
     }
     if (period !== undefined && !isReportPeriod(period)) {
-      throw new Error('Invalid period parameter.');
+      throw new ReportInputError('invalidPeriod', 'Invalid period parameter.');
     }
 
     if (agent) {
@@ -421,7 +437,7 @@ export class CliBridge {
           ? supported.includes(agent)
           : (AVAILABLE_AGENTS as readonly string[]).includes(agent);
       if (!known) {
-        throw new Error(`Unsupported agent: ${agent}`);
+        throw new ReportInputError('unsupportedAgent', `Unsupported agent: ${agent}`);
       }
     }
 

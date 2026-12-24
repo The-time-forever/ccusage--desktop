@@ -8,7 +8,8 @@ import type {
   ReportOptions,
   ReportPeriod,
   SystemInfo,
-  UpdateStatus
+  UpdateStatus,
+  WindowResumedEvent
 } from '../shared/types';
 
 type Listener<T = unknown> = (event: IpcRendererEvent, data: T) => void;
@@ -89,6 +90,12 @@ const electronAPI: ElectronAPI = {
       const listener: Listener<{ maximized: boolean }> = (_e, data) => callback(data);
       ipcRenderer.on('window:state-changed', listener);
       return () => ipcRenderer.removeListener('window:state-changed', listener);
+    },
+
+    onResumed: (callback: (event: WindowResumedEvent) => void) => {
+      const listener: Listener<WindowResumedEvent> = (_e, data) => callback(data);
+      ipcRenderer.on('window:resumed', listener);
+      return () => ipcRenderer.removeListener('window:resumed', listener);
     }
   },
 

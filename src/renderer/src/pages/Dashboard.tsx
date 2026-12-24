@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import type { AppConfig, CliExecutionResult, ReportOptions } from '@shared/types';
-import type { Translator } from '@shared/i18n';
+import type { AppConfig, ReportOptions } from '@shared/types';
 import { ALL_AGENTS, AVAILABLE_AGENTS } from '@shared/constants';
 import {
   parseReportJson,
@@ -38,8 +37,14 @@ import {
   type DayDetail,
   type NumericField,
 } from '@renderer/utils/day-detail';
-import { useCachedReport, type ReportFailure } from '@renderer/hooks/use-cached-report';
+import { useCachedReport } from '@renderer/hooks/use-cached-report';
 import { useLocalToday } from '@renderer/hooks/use-local-today';
+import {
+  deriveIdleReportStatus,
+  deriveReportStatus,
+  describeReportFailure,
+  type ReportIdleLoadStatus,
+} from '@renderer/utils/report-errors';
 import { isJsonReportResult } from '@renderer/utils/report-validation';
 import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
@@ -57,8 +62,6 @@ interface DashboardProps {
   config: AppConfig;
 }
 
-type LoadStatus = 'loading' | 'error' | 'ready';
-type IdleLoadStatus = LoadStatus | 'idle';
 type DetailTarget = { kind: 'day'; date: string } | { kind: 'month' } | null;
 
 const GRANULARITIES: Granularity[] = ['daily', 'weekly', 'monthly'];
@@ -67,54 +70,6 @@ const METRICS: ChartMetric[] = ['tokens', 'cost'];
 
 /** Fixed sliding window for the Heat Map: last 12 months (365 days inclusive). */
 const HEATMAP_WINDOW_DAYS = 365;
-
-function deriveStatus(
-  result: CliExecutionResult | null,
-  parsed: boolean,
-  loading: boolean,
-  error: ReportFailure | null
-): LoadStatus {
-  if (parsed && result?.success) return 'ready';
-  if (loading) return 'loading';
-  if (error || result) return 'error';
-  return 'loading';
-}
-
-function deriveIdleStatus(
-  result: CliExecutionResult | null,
-  parsed: boolean,
-  loading: boolean,
-  error: ReportFailure | null
-): IdleLoadStatus {
-  if (parsed && result?.success) return 'ready';
-  if (loading) return 'loading';
-  if (error || result) return 'error';
-  return 'idle';
-}
-
-function describeReportError(
-  error: ReportFailure | CliExecutionResult | null,
-  t: Translator
-): string {
-  if (!error) return t('dashboard.error.invalidJson');
-  if ('failureKind' in error && error.failureKind === 'invalidOutput') {
-    return t('dashboard.error.invalidJson');
-  }
-  if (!error.success) {
-    if ('failureKind' in error && error.failureKind === 'exception') {
-      const message = error.stderr.trim();
-      if (!message) return t('dashboard.error.requestFailed');
-      const compact = message.length > 400 ? `${message.slice(0, 400)}…` : message;
-      return `${t('dashboard.error.requestFailed')}: ${compact}`;
-    }
-    const exit = t('dashboard.error.exitCode', { code: error.exitCode });
-    const stderr = error.stderr.trim();
-    if (!stderr) return exit;
-    const compact = stderr.length > 400 ? `${stderr.slice(0, 400)}…` : stderr;
-    return `${exit}: ${compact}`;
-  }
-  return t('dashboard.error.invalidJson');
-}
 
 function RefreshIcon() {
   return (
@@ -301,19 +256,19 @@ function DashboardContent({
 
   const heatmapKey = useMemo(() => cacheKey(heatmapReportOptions), [heatmapReportOptions]);
 
-  const summaryStatus = deriveStatus(
+  const summaryStatus = deriveReportStatus(
     summaryResult,
     summaryParsed !== null,
     summaryLoading,
     summaryError
   );
-  const trendStatus = deriveStatus(
+  const trendStatus = deriveReportStatus(
     trendResult,
     trendParsed !== null,
     trendLoading,
     trendError
   );
-  const heatmapStatus = deriveIdleStatus(
+  const heatmapStatus = deriveIdleReportStatus(
     heatmapResult,
     heatmapParsed !== null,
     heatmapLoading,
@@ -322,7 +277,7 @@ function DashboardContent({
   // Once the user has loaded the on-demand heat map, a date change/key change
   // must fetch the new range instead of showing idle/old-range data.
   const heatmapPending = heatmapLoaded && heatmapStatus === 'idle';
-  const heatmapDisplayStatus: IdleLoadStatus = heatmapPending ? 'loading' : heatmapStatus;
+  const heatmapDisplayStatus: ReportIdleLoadStatus = heatmapPending ? 'loading' : heatmapStatus;
   const summaryReady = summaryStatus === 'ready';
   const trendReady = trendStatus === 'ready';
   const heatmapReady = heatmapDisplayStatus === 'ready';
@@ -688,7 +643,7 @@ function DashboardContent({
         {summaryStatus === 'error' && (
           <ReportErrorState
             message={t('dashboard.error.title')}
-            detail={describeReportError(summaryError, t)}
+            detail={describeReportFailure(summaryError, t)}
             retrying={summaryLoading}
             onRetry={() => void summaryRefresh()}
           />
@@ -696,7 +651,7 @@ function DashboardContent({
         {summaryReady && summaryError && (
           <ReportErrorState
             message={t('dashboard.error.refreshFailed')}
-            detail={describeReportError(summaryError, t)}
+            detail={describeReportFailure(summaryError, t)}
             retrying={summaryLoading}
             onRetry={() => void summaryRefresh()}
           />
@@ -898,7 +853,7 @@ function DashboardContent({
           {trendReady && trendError && (
             <ReportErrorState
               message={t('dashboard.error.refreshFailed')}
-              detail={describeReportError(trendError, t)}
+              detail={describeReportFailure(trendError, t)}
               retrying={trendLoading}
               onRetry={() => void trendRefresh()}
             />
@@ -911,7 +866,7 @@ function DashboardContent({
           ) : trendStatus === 'error' ? (
             <ReportErrorState
               message={t('dashboard.error.title')}
-              detail={describeReportError(trendError, t)}
+              detail={describeReportFailure(trendError, t)}
               retrying={trendLoading}
               onRetry={() => void trendRefresh()}
             />
@@ -1049,7 +1004,7 @@ function DashboardContent({
           {heatmapReady && heatmapError && (
             <ReportErrorState
               message={t('dashboard.error.refreshFailed')}
-              detail={describeReportError(heatmapError, t)}
+              detail={describeReportFailure(heatmapError, t)}
               retrying={heatmapLoading}
               onRetry={handleHeatmapRefresh}
             />
@@ -1062,7 +1017,7 @@ function DashboardContent({
           ) : heatmapDisplayStatus === 'error' ? (
             <ReportErrorState
               message={t('dashboard.error.title')}
-              detail={describeReportError(heatmapError, t)}
+              detail={describeReportFailure(heatmapError, t)}
               retrying={heatmapLoading}
               onRetry={handleHeatmapRefresh}
             />

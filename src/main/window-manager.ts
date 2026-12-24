@@ -11,6 +11,9 @@ export class WindowManager {
   private trayAvailable = false;
   private language: Language = 'en';
   private readonly getIsQuitting: () => boolean;
+  /** Collapse duplicate resume notifications from one activation burst. */
+  private static readonly RESUME_DEDUPE_WINDOW_MS = 250;
+  private lastResumeNotifiedAt = 0;
 
   constructor(getIsQuitting: () => boolean) {
     this.isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
@@ -23,6 +26,7 @@ export class WindowManager {
 
   public createMainWindow(config: AppConfig): BrowserWindow {
     this.language = config.language;
+    this.lastResumeNotifiedAt = 0;
     const primaryDisplay = screen.getPrimaryDisplay();
     const { width, height } = primaryDisplay.workAreaSize;
 
@@ -155,7 +159,15 @@ export class WindowManager {
   public notifyWindowResumed(reason: WindowResumedReason): void {
     if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
     if (this.mainWindow.webContents.isDestroyed()) return;
-    const payload: WindowResumedEvent = { reason, at: Date.now() };
+    const now = Date.now();
+    // A single restore can emit show/restore plus an explicit notify from
+    // showMainWindow; forward only one event per short activation burst while
+    // still delivering later independent system-resume/second-instance events.
+    if (now - this.lastResumeNotifiedAt < WindowManager.RESUME_DEDUPE_WINDOW_MS) {
+      return;
+    }
+    this.lastResumeNotifiedAt = now;
+    const payload: WindowResumedEvent = { reason, at: now };
     this.mainWindow.webContents.send('window:resumed', payload);
   }
 

@@ -61,7 +61,7 @@ export function useLocalToday(): UseLocalTodayResult {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') recheckToday();
     };
-    const offResumed = window.electronAPI?.on?.('window:resumed', () => {
+    const offResumed = window.electronAPI?.window?.onResumed?.(() => {
       recheckToday();
     });
 

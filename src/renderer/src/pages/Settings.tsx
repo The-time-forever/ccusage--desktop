@@ -7,6 +7,7 @@ import SelectDropdown from '@renderer/components/SelectDropdown';
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
 import { isJsonReportResult } from '@renderer/utils/report-validation';
 import { computeSinceDate, extractDetectedAgents, parseReportJson } from '@renderer/utils/chart-helpers';
+import { clearAll } from '@renderer/utils/report-cache';
 import { useI18n } from '@renderer/i18n';
 
 interface SettingsProps {
@@ -72,6 +73,12 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
     const seq = ++applySeq.current;
     window.electronAPI.app.setConfig(updates)
       .then((saved) => {
+        if (updates.customBinaryPath !== undefined) {
+          // A saved binary override (including reset/clear) changes which
+          // kernel produced reports; drop renderer cache entries built by the
+          // previous binary so pages refetch with the new one.
+          clearAll();
+        }
         if (seq === applySeq.current) onConfigChange(saved);
       })
       .catch((err) => {

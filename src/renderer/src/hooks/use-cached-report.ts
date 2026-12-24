@@ -144,7 +144,7 @@ export function useCachedReport(
       // Failed results are never cached and never overwrite active state for
       // a different key. Preserve any prior success for this key.
       if (!isActiveQueryResponse(activeKeyRef.current, requestKey, mountedRef.current)) return;
-      const failed = failure ?? failureFromException(new Error('Unknown report failure'));
+      const failed = failure ?? failureFromException(new Error(''));
       setState((previous) =>
         applyQueryFailure(previous, requestKey, autoFetch, failed)
       );
@@ -189,7 +189,7 @@ export function useCachedReport(
       void refresh();
     };
 
-    const offResumed = window.electronAPI?.on?.('window:resumed', () => {
+    const offResumed = window.electronAPI?.window?.onResumed?.(() => {
       maybeRefresh();
     });
     const onFocus = () => {

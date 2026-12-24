@@ -100,6 +100,14 @@ const en = {
   'dashboard.error.exitCode': 'Exit code: {code}',
   'dashboard.error.requestFailed': 'Request failed',
   'dashboard.error.refreshFailed': 'Refresh failed; showing the last successful result.',
+
+  'reportError.invalidJson': 'The CLI returned a response that could not be parsed.',
+  'reportError.requestFailed': 'Request failed',
+  'reportError.exitCode': 'Exit code: {code}',
+  'reportError.invalidAgent': 'The selected agent is not valid.',
+  'reportError.invalidPeriod': 'The selected report period is not valid.',
+  'reportError.invalidOptions': 'The report options are not valid.',
+  'reportError.unsupportedAgent': 'The installed ccusage CLI does not support the selected agent.',
   'dashboard.dayDetail.title': 'Daily Details',
   'dashboard.dayDetail.models': 'Model Breakdown',
   'dashboard.dayDetail.model': 'Model',
@@ -241,6 +249,10 @@ const en = {
   'reports.column.active': 'Active',
   'reports.column.duration': 'Duration',
   'reports.column.entries': 'Entries',
+
+  'reports.duration.daysHours': '{days}d {hours}h',
+  'reports.duration.hoursMinutes': '{hours}h {minutes}m',
+  'reports.duration.minutes': '{minutes}m',
 
   'agents.title': 'Agents',
   'agents.subtitle': 'Browse the AI coding agent adapters supported by ccusage',
@@ -493,6 +505,14 @@ const zhCN: Record<TranslationKey, string> = {
   'dashboard.error.exitCode': '退出码：{code}',
   'dashboard.error.requestFailed': '请求失败',
   'dashboard.error.refreshFailed': '刷新失败，仍显示上次成功结果。',
+
+  'reportError.invalidJson': 'CLI 返回的内容无法解析。',
+  'reportError.requestFailed': '请求失败',
+  'reportError.exitCode': '退出码：{code}',
+  'reportError.invalidAgent': '所选代理无效。',
+  'reportError.invalidPeriod': '所选报表周期无效。',
+  'reportError.invalidOptions': '报表参数无效。',
+  'reportError.unsupportedAgent': '当前安装的 ccusage CLI 不支持所选代理。',
   'dashboard.dayDetail.title': '日详情',
   'dashboard.dayDetail.models': '模型分项',
   'dashboard.dayDetail.model': '模型',
@@ -630,6 +650,10 @@ const zhCN: Record<TranslationKey, string> = {
   'reports.column.active': '活跃',
   'reports.column.duration': '时长',
   'reports.column.entries': '条目数',
+
+  'reports.duration.daysHours': '{days}天{hours}小时',
+  'reports.duration.hoursMinutes': '{hours}小时{minutes}分钟',
+  'reports.duration.minutes': '{minutes}分钟',
 
   'agents.title': '代理',
   'agents.subtitle': '查看 ccusage 支持的 AI 编程代理适配器',

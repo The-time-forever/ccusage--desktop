@@ -1,9 +1,17 @@
+/** Stable error categories for report requests (localized in the renderer). */
+export type CliErrorCode =
+  | 'invalidAgent'
+  | 'invalidPeriod'
+  | 'invalidOptions'
+  | 'unsupportedAgent';
+
 export interface CliExecutionResult {
   success: boolean;
   stdout: string;
   stderr: string;
   exitCode: number;
   durationMs: number;
+  errorCode?: CliErrorCode;
 }
 
 export type ReportPeriod = 'daily' | 'weekly' | 'monthly' | 'session' | 'blocks';

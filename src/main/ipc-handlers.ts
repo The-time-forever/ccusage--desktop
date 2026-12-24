@@ -102,7 +102,20 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle('cli:generate-report', async (_event, options: unknown): Promise<CliExecutionResult> => {
-    return cliBridge.generateReport(validateReportOptions(options));
+    let validated: ReportOptions;
+    try {
+      validated = validateReportOptions(options);
+    } catch {
+      return {
+        success: false,
+        stdout: '',
+        stderr: '',
+        exitCode: 1,
+        durationMs: 0,
+        errorCode: 'invalidOptions'
+      };
+    }
+    return cliBridge.generateReport(validated);
   });
 
   ipcMain.handle('cli:get-version', async (): Promise<string> => {

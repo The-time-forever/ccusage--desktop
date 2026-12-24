@@ -6,7 +6,6 @@ import type {
   ReportOptions,
   ReportPeriod,
 } from '@shared/types';
-import type { Translator } from '@shared/i18n';
 import { AVAILABLE_AGENTS, ALL_AGENTS, isReportPeriod } from '@shared/constants';
 import {
   parseReportJson,
@@ -30,7 +29,7 @@ import {
   reportCapabilityKey,
 } from '@renderer/utils/report-capabilities';
 import { isJsonReportResult } from '@renderer/utils/report-validation';
-import type { ReportFailure } from '@renderer/utils/report-query-state';
+import { describeReportFailure } from '@renderer/utils/report-errors';
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
 import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
@@ -79,27 +78,6 @@ interface ReportsProps {
 }
 
 type TabKey = 'output' | 'json' | 'raw-command' | 'charts' | 'table';
-
-function describeReportFailure(error: ReportFailure | null, t: Translator): string {
-  if (!error) return '';
-  if (error.failureKind === 'invalidOutput') {
-    return t('reports.error.invalidJson');
-  }
-  if (error.failureKind === 'exception') {
-    const message = error.stderr.trim();
-    if (!message) return t('reports.error.requestFailed');
-    const compact = message.length > 400 ? `${message.slice(0, 400)}…` : message;
-    return `${t('reports.error.requestFailed')}: ${compact}`;
-  }
-  if (!error.success) {
-    const exit = t('reports.error.exitCode', { code: error.exitCode });
-    const stderr = error.stderr.trim();
-    if (!stderr) return exit;
-    const compact = stderr.length > 400 ? `${stderr.slice(0, 400)}…` : stderr;
-    return `${exit}: ${compact}`;
-  }
-  return '';
-}
 
 function readInitialPeriod(searchParams: URLSearchParams): ReportPeriod {
   const value = searchParams.get('period');

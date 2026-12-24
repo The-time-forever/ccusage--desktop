@@ -47,14 +47,14 @@ function formatCredits(value: number): string {
   return value.toLocaleString(undefined, { maximumFractionDigits: 4 });
 }
 
-function formatDuration(ms: number): string {
+function formatDuration(ms: number, t: Translator): string {
   const totalMinutes = Math.max(0, Math.round(ms / 60000));
   const days = Math.floor(totalMinutes / (24 * 60));
   const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
   const minutes = totalMinutes % 60;
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
+  if (days > 0) return t('reports.duration.daysHours', { days, hours });
+  if (hours > 0) return t('reports.duration.hoursMinutes', { hours, minutes });
+  return t('reports.duration.minutes', { minutes });
 }
 
 function entryCost(entry: DayEntry): number | undefined {
@@ -478,7 +478,7 @@ function buildBlockColumns(
           align: 'right',
           kind: 'number',
           raw: (row) => (row.kind === 'block' ? blockDurationMs(row.block) : undefined),
-          valueFormatter: formatDuration,
+          valueFormatter: (value) => formatDuration(value, t),
         },
         missing
       )

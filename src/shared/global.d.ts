@@ -6,7 +6,8 @@ import type {
   ReportOptions,
   ReportPeriod,
   SystemInfo,
-  UpdateStatus
+  UpdateStatus,
+  WindowResumedEvent
 } from './types';
 
 type Listener<T = unknown> = (event: IpcRendererEvent, data: T) => void;
@@ -42,6 +43,7 @@ export interface ElectronAPI {
     isAlwaysOnTop: () => Promise<boolean>;
     isMaximized: () => Promise<boolean>;
     onStateChanged: (callback: (data: { maximized: boolean }) => void) => () => void;
+    onResumed: (callback: (event: WindowResumedEvent) => void) => () => void;
   };
   update: {
     check: (manual?: boolean) => Promise<UpdateStatus>;
