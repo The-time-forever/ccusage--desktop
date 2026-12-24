@@ -10,6 +10,8 @@ const forbiddenCopy: Array<{ label: string; pattern: RegExp }> = [
   { label: 'Estimate/Estimated', pattern: /\bEstimate(?:d|s)?\b/i },
   { label: 'Est.', pattern: /\bEst\./i },
   { label: 'possibly', pattern: /\bpossibly\b/i },
+  { label: 'may be', pattern: /\bmay be\b/i },
+  { label: 'could not', pattern: /\bcould not\b/i },
   { label: 'could not confirm', pattern: /could not confirm/i },
   { label: 'could not be verified', pattern: /could not be verified/i },
   { label: 'may undercount', pattern: /may undercount/i },
