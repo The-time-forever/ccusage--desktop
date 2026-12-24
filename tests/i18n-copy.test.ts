@@ -77,4 +77,38 @@ describe('i18n copy audit', () => {
     expect(zhCN['dashboard.agentRanking.title']).toBe('代理');
     expect(zhCN['dashboard.agentRanking.meta']).toBe('{active} 个有记录 · {supported} 个支持');
   });
+
+  it('keeps loading, empty-state and preference copy short and factual', () => {
+    expect(en['app.loadingHint']).toBe('Restart if loading persists.');
+    expect(zhCN['app.loadingHint']).toBe('加载卡住时重启应用。');
+
+    expect(en['dashboard.noData.body']).toBe('No usage records in this range.');
+    expect(zhCN['dashboard.noData.body']).toBe('该时间范围内没有使用记录。');
+    expect(en['dashboard.noData.body']).not.toMatch(/install|settings|configure|binary/i);
+    expect(zhCN['dashboard.noData.body']).not.toMatch(/安装|设置|配置|二进制/);
+
+    expect(en['dashboard.heatmap.loadBody']).toBe('Load the last 12 months of usage.');
+    expect(zhCN['dashboard.heatmap.loadBody']).toBe('加载最近 12 个月的使用数据。');
+    expect(en['reports.noReport.title']).toBe('No report yet');
+    expect(zhCN['reports.noReport.title']).toBe('暂无报告');
+    expect(en['reports.noReport.body']).toBe('Generate a report to view usage data.');
+    expect(zhCN['reports.noReport.body']).toBe('生成报告后查看使用数据。');
+
+    expect(en['reports.format.csv']).toBe('CSV');
+    expect(en['reports.format.json']).toBe('JSON');
+    expect(en['reports.format.txt']).toBe('TXT');
+    expect(zhCN['reports.format.csv']).toBe('CSV');
+    expect(zhCN['reports.format.json']).toBe('JSON');
+    expect(zhCN['reports.format.txt']).toBe('TXT');
+
+    expect(en['settings.subtitle']).toBe('Application preferences');
+    expect(zhCN['settings.subtitle']).toBe('应用偏好设置');
+    expect(en['agents.subtitle']).toBe('Agent adapters supported by ccusage');
+    expect(en['agents.supportedBody']).toBe('Click an agent to open its website.');
+    expect(en['agents.dataLocationsHelp']).toBe('Default agent data locations. Click to open.');
+    expect(en['about.description'].length).toBeLessThan(120);
+    expect(zhCN['about.description']).toBe(
+      'ccusage 分析本地编程代理日志中的 Token 用量与费用。本应用提供图形界面。'
+    );
+  });
 });
