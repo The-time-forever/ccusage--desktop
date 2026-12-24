@@ -6,6 +6,7 @@ import type {
   ReportOptions,
   ReportPeriod,
 } from '@shared/types';
+import type { Translator } from '@shared/i18n';
 import { AVAILABLE_AGENTS, ALL_AGENTS, isReportPeriod } from '@shared/constants';
 import {
   parseReportJson,
@@ -28,12 +29,15 @@ import {
   loadReportCapabilities,
   reportCapabilityKey,
 } from '@renderer/utils/report-capabilities';
+import { isJsonReportResult } from '@renderer/utils/report-validation';
+import type { ReportFailure } from '@renderer/utils/report-query-state';
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
 import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
 import AgentSwitcher from '@renderer/components/AgentSwitcher';
 import SelectDropdown from '@renderer/components/SelectDropdown';
 import DatePicker from '@renderer/components/DatePicker';
+import ReportErrorState from '@renderer/components/ReportErrorState';
 import { useI18n } from '@renderer/i18n';
 
 /**
@@ -75,6 +79,27 @@ interface ReportsProps {
 }
 
 type TabKey = 'output' | 'json' | 'raw-command' | 'charts' | 'table';
+
+function describeReportFailure(error: ReportFailure | null, t: Translator): string {
+  if (!error) return '';
+  if (error.failureKind === 'invalidOutput') {
+    return t('reports.error.invalidJson');
+  }
+  if (error.failureKind === 'exception') {
+    const message = error.stderr.trim();
+    if (!message) return t('reports.error.requestFailed');
+    const compact = message.length > 400 ? `${message.slice(0, 400)}…` : message;
+    return `${t('reports.error.requestFailed')}: ${compact}`;
+  }
+  if (!error.success) {
+    const exit = t('reports.error.exitCode', { code: error.exitCode });
+    const stderr = error.stderr.trim();
+    if (!stderr) return exit;
+    const compact = stderr.length > 400 ? `${stderr.slice(0, 400)}…` : stderr;
+    return `${exit}: ${compact}`;
+  }
+  return '';
+}
 
 function readInitialPeriod(searchParams: URLSearchParams): ReportPeriod {
   const value = searchParams.get('period');
@@ -182,9 +207,16 @@ export default function Reports(_props: ReportsProps) {
   );
 
   // Reports page never auto-fetches: data is only read when the user clicks
-  // "Generate Report" (which calls refresh). Cached entries are reused
-  // instantly when the same options are revisited.
-  const { result, loading, lastUpdatedLabel, refresh } = useCachedReport(reportOptions, false);
+  // "Generate Report" (which calls refresh). Fresh cached successes are reused
+  // instantly; failures are exposed via `error` and never cached.
+  const { result, error, loading, lastUpdatedLabel, refresh } = useCachedReport(
+    reportOptions,
+    false,
+    reportOptions.json ? isJsonReportResult : undefined
+  );
+  // Preserve the previous failure/output view: before a success, the failure
+  // result stands in for `result` in the command result/output card.
+  const displayResult = result ?? error;
 
   // --- Agent discovery: fetch all-agent data to populate the Agent dropdown ---
   const agentDiscoverySince = useMemo(() => {
@@ -197,7 +229,11 @@ export default function Reports(_props: ReportsProps) {
     [agentDiscoverySince]
   );
 
-  const { result: agentDiscoveryResult } = useCachedReport(agentDiscoveryOptions, false);
+  const { result: agentDiscoveryResult } = useCachedReport(
+    agentDiscoveryOptions,
+    false,
+    isJsonReportResult
+  );
 
   const agentDiscoveryParsed = useMemo(() => {
     if (!agentDiscoveryResult?.success || !agentDiscoveryResult.stdout) return null;
@@ -340,6 +376,14 @@ export default function Reports(_props: ReportsProps) {
     setSortState(null);
   }, [effectivePeriod, result]);
 
+  // A first-time failure has no successful result to show; bring the user
+  // straight to the output/error tab while keeping the failed result card.
+  useEffect(() => {
+    if (error && !result) {
+      setActiveTab('output');
+    }
+  }, [error, result]);
+
   const handleSort = (key: string) => {
     setSortState((previous) => {
       if (previous?.key === key) {
@@ -372,8 +416,10 @@ export default function Reports(_props: ReportsProps) {
   };
 
   const exportOutput = async () => {
-    if (!result) return;
-    const content = asJson ? result.stdout : `${getCommand()}\n\n${result.stdout}\n\n${result.stderr}`;
+    if (!displayResult) return;
+    const content = asJson
+      ? displayResult.stdout
+      : `${getCommand()}\n\n${displayResult.stdout}\n\n${displayResult.stderr}`;
     const ext = asJson ? 'json' : 'txt';
     const agentLabel = agent === ALL_AGENTS ? 'all-agents' : agent;
     try {
@@ -575,7 +621,7 @@ export default function Reports(_props: ReportsProps) {
                 t('reports.generate')
               )}
             </button>
-            <button className="btn btn-secondary" onClick={exportOutput} disabled={!result}>
+            <button className="btn btn-secondary" onClick={exportOutput} disabled={!displayResult}>
               {t('reports.exportOutput')}
             </button>
             <button
@@ -593,42 +639,59 @@ export default function Reports(_props: ReportsProps) {
           </div>
         </div>
 
-        {result && (
+        {error && result && (
+          <ReportErrorState
+            message={t('reports.error.refreshFailed')}
+            detail={describeReportFailure(error, t)}
+            retrying={loading}
+            onRetry={() => void refresh()}
+          />
+        )}
+        {error && !result && (
+          <ReportErrorState
+            message={t('reports.error.title')}
+            detail={describeReportFailure(error, t)}
+            retrying={loading}
+            onRetry={runReport}
+          />
+        )}
+
+        {displayResult && (
           <div className="card">
             <div className="card-header">
               <div className="card-title">
                 {t('reports.commandResult')}
                 <span style={{ marginLeft: '12px' }}>
-                  {result.success ? (
+                  {displayResult.success ? (
                     <span className="badge badge-success">{t('reports.success')}</span>
                   ) : (
-                    <span className="badge badge-error">{t('reports.failed', { code: result.exitCode })}</span>
+                    <span className="badge badge-error">{t('reports.failed', { code: displayResult.exitCode })}</span>
                   )}
                   <span className="badge badge-info" style={{ marginLeft: '6px' }}>
-                    {result.durationMs}ms
+                    {displayResult.durationMs}ms
                   </span>
                 </span>
               </div>
             </div>
 
             <div className="tabs">
-              {asJson && result.success && (
+              {asJson && result?.success && (
                 <button className={`tab-item ${activeTab === 'charts' ? 'active' : ''}`} onClick={() => setActiveTab('charts')}>
                   {t('reports.charts')}
                 </button>
               )}
-              {asJson && result.success && (
+              {asJson && result?.success && (
                 <button className={`tab-item ${activeTab === 'table' ? 'active' : ''}`} onClick={() => setActiveTab('table')}>
                   {t('reports.table')}
                 </button>
               )}
-              {asJson && result.success && (
+              {asJson && result?.success && (
                 <button className={`tab-item ${activeTab === 'json' ? 'active' : ''}`} onClick={() => setActiveTab('json')}>
                   {t('reports.jsonView')}
                 </button>
               )}
               <button className={`tab-item ${activeTab === 'output' ? 'active' : ''}`} onClick={() => setActiveTab('output')}>
-                {result.stderr ? t('reports.outputErrors') : t('reports.output')}
+                {displayResult.stderr ? t('reports.outputErrors') : t('reports.output')}
               </button>
               <button className={`tab-item ${activeTab === 'raw-command' ? 'active' : ''}`} onClick={() => setActiveTab('raw-command')}>
                 {t('reports.rawCommand')}
@@ -663,7 +726,7 @@ export default function Reports(_props: ReportsProps) {
             )}
 
             {activeTab === 'charts' && (
-              !asJson || !result.success ? (
+              !asJson || !result?.success ? (
                 <div className="empty-state">
                   <EmptyChartIcon />
                   <h3>{t('reports.noChart.title')}</h3>
@@ -738,7 +801,7 @@ export default function Reports(_props: ReportsProps) {
             )}
 
             {activeTab === 'table' && (
-              !asJson || !result.success ? (
+              !asJson || !result?.success ? (
                 <div className="empty-state">
                   <EmptyChartIcon />
                   <h3>{t('reports.tableEmpty.title')}</h3>
@@ -829,7 +892,7 @@ export default function Reports(_props: ReportsProps) {
               )
             )}
 
-            {activeTab === 'json' && asJson && result.success && (
+            {activeTab === 'json' && asJson && result?.success && (
               <pre className="terminal-output">
                 {(() => {
                   try {
@@ -843,8 +906,8 @@ export default function Reports(_props: ReportsProps) {
 
             {activeTab === 'output' && (
               <div>
-                <pre className={`terminal-output ${!result.success ? 'error' : ''}`}>
-                  {result.stdout + (result.stderr ? `\n\n${t('reports.stderr')}\n${result.stderr}` : '') || t('common.noOutput')}
+                <pre className={`terminal-output ${!displayResult.success ? 'error' : ''}`}>
+                  {displayResult.stdout + (displayResult.stderr ? `\n\n${t('reports.stderr')}\n${displayResult.stderr}` : '') || t('common.noOutput')}
                 </pre>
               </div>
             )}
@@ -870,7 +933,7 @@ export default function Reports(_props: ReportsProps) {
           </div>
         )}
 
-        {!result && !loading && (
+        {!displayResult && !loading && (
           <div className="card">
             <div className="empty-state">
               <EmptyChartIcon />

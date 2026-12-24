@@ -5,6 +5,7 @@ import { LANGUAGE_OPTIONS, getLanguageLabel } from '@shared/i18n';
 import AgentSwitcher from '@renderer/components/AgentSwitcher';
 import SelectDropdown from '@renderer/components/SelectDropdown';
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
+import { isJsonReportResult } from '@renderer/utils/report-validation';
 import { computeSinceDate, extractDetectedAgents, parseReportJson } from '@renderer/utils/chart-helpers';
 import { useI18n } from '@renderer/i18n';
 
@@ -33,7 +34,11 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
     [agentDiscoverySince]
   );
 
-  const { result: agentDiscoveryResult } = useCachedReport(agentDiscoveryOptions);
+  const { result: agentDiscoveryResult } = useCachedReport(
+    agentDiscoveryOptions,
+    true,
+    isJsonReportResult
+  );
 
   const detectedAgents = useMemo(() => {
     const agentList = (!agentDiscoveryResult?.success || !agentDiscoveryResult.stdout)

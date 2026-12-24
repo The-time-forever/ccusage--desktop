@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, powerMonitor, shell } from 'electron';
 import { CliBridge } from './cli-bridge';
 import { ConfigManager } from './config-manager';
 import { WindowManager } from './window-manager';
@@ -120,6 +120,12 @@ function createWindow(): void {
 
 function setupPostReady(): void {
   const config = configManager.getConfig();
+
+  // Registered once after app ready (setupPostReady runs only from the ready
+  // handler). The renderer re-checks today's date and stale today-queries.
+  powerMonitor.on('resume', () => {
+    windowManager.notifyWindowResumed('system-resume');
+  });
 
   if (config.autoCheckUpdates) {
     setTimeout(() => {

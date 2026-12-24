@@ -76,6 +76,14 @@ export interface UpdateStatus {
   downloaded: boolean;
 }
 
+export type WindowResumedReason = 'show' | 'window-show' | 'restore' | 'system-resume';
+
+/** Main -> renderer notification that the window became active again. */
+export interface WindowResumedEvent {
+  reason: WindowResumedReason;
+  at: number;
+}
+
 export type IpcChannel =
   | 'cli:execute'
   | 'cli:generate-report'

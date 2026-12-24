@@ -17,7 +17,6 @@ import {
   addDays,
   getBucketIntersection,
   getMonthStart,
-  getTodayLocalDate,
   isValidIsoDate,
   resolveDateRange,
   type RangePreset,
@@ -39,7 +38,9 @@ import {
   type DayDetail,
   type NumericField,
 } from '@renderer/utils/day-detail';
-import { useCachedReport } from '@renderer/hooks/use-cached-report';
+import { useCachedReport, type ReportFailure } from '@renderer/hooks/use-cached-report';
+import { useLocalToday } from '@renderer/hooks/use-local-today';
+import { isJsonReportResult } from '@renderer/utils/report-validation';
 import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
 import HeatMapChart from '@renderer/components/charts/HeatMapChart';
@@ -68,74 +69,51 @@ const METRICS: ChartMetric[] = ['tokens', 'cost'];
 const HEATMAP_WINDOW_DAYS = 365;
 
 function deriveStatus(
-  parsed: boolean,
-  hasFreshSuccess: boolean,
   result: CliExecutionResult | null,
-  loading: boolean
+  parsed: boolean,
+  loading: boolean,
+  error: ReportFailure | null
 ): LoadStatus {
-  if (parsed && hasFreshSuccess) return 'ready';
+  if (parsed && result?.success) return 'ready';
   if (loading) return 'loading';
-  // A parsed result without a success timestamp for the current query key is
-  // stale (the options just changed and the hook has not re-run yet).
-  if (parsed) return 'loading';
-  if (result) return 'error';
+  if (error || result) return 'error';
   return 'loading';
 }
 
 function deriveIdleStatus(
-  parsed: boolean,
-  hasFreshSuccess: boolean,
   result: CliExecutionResult | null,
-  loading: boolean
+  parsed: boolean,
+  loading: boolean,
+  error: ReportFailure | null
 ): IdleLoadStatus {
-  if (parsed && hasFreshSuccess) return 'ready';
+  if (parsed && result?.success) return 'ready';
   if (loading) return 'loading';
-  if (parsed) return 'loading';
-  if (result) return 'error';
+  if (error || result) return 'error';
   return 'idle';
 }
 
-function describeReportError(result: CliExecutionResult | null, t: Translator): string {
-  if (result && !result.success) {
-    const exit = t('dashboard.error.exitCode', { code: result.exitCode });
-    const stderr = result.stderr.trim();
+function describeReportError(
+  error: ReportFailure | CliExecutionResult | null,
+  t: Translator
+): string {
+  if (!error) return t('dashboard.error.invalidJson');
+  if ('failureKind' in error && error.failureKind === 'invalidOutput') {
+    return t('dashboard.error.invalidJson');
+  }
+  if (!error.success) {
+    if ('failureKind' in error && error.failureKind === 'exception') {
+      const message = error.stderr.trim();
+      if (!message) return t('dashboard.error.requestFailed');
+      const compact = message.length > 400 ? `${message.slice(0, 400)}…` : message;
+      return `${t('dashboard.error.requestFailed')}: ${compact}`;
+    }
+    const exit = t('dashboard.error.exitCode', { code: error.exitCode });
+    const stderr = error.stderr.trim();
     if (!stderr) return exit;
     const compact = stderr.length > 400 ? `${stderr.slice(0, 400)}…` : stderr;
     return `${exit}: ${compact}`;
   }
   return t('dashboard.error.invalidJson');
-}
-
-/** Remember the newest successful update for a given query key only. */
-function useLastSuccessTimestamp(
-  key: string,
-  result: CliExecutionResult | null,
-  parsed: boolean,
-  lastUpdated: number | null,
-  loading: boolean
-): number | null {
-  const [success, setSuccess] = useState<{ key: string; ts: number } | null>(() =>
-    result?.success && parsed && lastUpdated ? { key, ts: lastUpdated } : null
-  );
-  const observedKey = useRef(key);
-
-  useEffect(() => {
-    // The hook keeps its previous result during the render where options
-    // change (and while the new request is loading), so never stamp that
-    // stale result with the new query key.
-    if (observedKey.current !== key) {
-      observedKey.current = key;
-      return;
-    }
-    if (loading || !result?.success || !parsed || !lastUpdated) return;
-    setSuccess((previous) =>
-      previous && previous.key === key && previous.ts === lastUpdated
-        ? previous
-        : { key, ts: lastUpdated }
-    );
-  }, [key, result, parsed, lastUpdated, loading]);
-
-  return success?.key === key ? success.ts : null;
 }
 
 function RefreshIcon() {
@@ -159,12 +137,13 @@ function RefreshIcon() {
 interface DashboardContentProps {
   filters: DashboardFilters;
   today: string;
+  recheckToday: () => string;
   onFiltersChange: (patch: Partial<DashboardFilters>) => void;
 }
 
 export default function Dashboard({ config }: DashboardProps) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const today = getTodayLocalDate();
+  const { today, recheckToday } = useLocalToday();
   const [filters, setFilters] = useState<DashboardFilters>(() =>
     parseDashboardFilters(searchParams, readStoredDashboardFilters(), today, config.defaultAgent)
   );
@@ -189,6 +168,7 @@ export default function Dashboard({ config }: DashboardProps) {
       key={filters.agent}
       filters={filters}
       today={today}
+      recheckToday={recheckToday}
       onFiltersChange={updateFilters}
     />
   );
@@ -197,11 +177,14 @@ export default function Dashboard({ config }: DashboardProps) {
 function DashboardContent({
   filters,
   today,
+  recheckToday,
   onFiltersChange,
 }: DashboardContentProps) {
   const { t, language } = useI18n();
   const navigate = useNavigate();
   const [detailTarget, setDetailTarget] = useState<DetailTarget>(null);
+  const [heatmapLoaded, setHeatmapLoaded] = useState(false);
+  const lastHeatmapKeyRef = useRef<string | null>(null);
 
   const {
     agent: quickAgent,
@@ -255,10 +238,11 @@ function DashboardContent({
 
   const {
     result: summaryResult,
+    error: summaryError,
     loading: summaryLoading,
     lastUpdated: summaryLastUpdated,
     refresh: summaryRefresh,
-  } = useCachedReport(summaryReportOptions);
+  } = useCachedReport(summaryReportOptions, true, isJsonReportResult);
 
   // --- Trend / Bar chart query (scoped to the resolved [from, to] range) ---
   const trendReportOptions = useMemo<ReportOptions>(
@@ -274,10 +258,11 @@ function DashboardContent({
 
   const {
     result: trendResult,
+    error: trendError,
     loading: trendLoading,
     lastUpdated: trendLastUpdated,
     refresh: trendRefresh,
-  } = useCachedReport(trendReportOptions);
+  } = useCachedReport(trendReportOptions, true, isJsonReportResult);
 
   // --- Heat Map query (current agent, on-demand, annual window) ---
   const heatmapReportOptions = useMemo<ReportOptions>(
@@ -293,10 +278,11 @@ function DashboardContent({
 
   const {
     result: heatmapResult,
+    error: heatmapError,
     loading: heatmapLoading,
     lastUpdated: heatmapLastUpdated,
     refresh: heatmapRefresh,
-  } = useCachedReport(heatmapReportOptions, false);
+  } = useCachedReport(heatmapReportOptions, false, isJsonReportResult);
 
   const summaryParsed = useMemo(() => {
     if (!summaryResult?.success || !summaryResult.stdout) return null;
@@ -313,53 +299,34 @@ function DashboardContent({
     return parseReportJson(heatmapResult.stdout);
   }, [heatmapResult]);
 
-  const summaryKey = useMemo(() => cacheKey(summaryReportOptions), [summaryReportOptions]);
-  const trendKey = useMemo(() => cacheKey(trendReportOptions), [trendReportOptions]);
   const heatmapKey = useMemo(() => cacheKey(heatmapReportOptions), [heatmapReportOptions]);
 
-  const summarySuccessAt = useLastSuccessTimestamp(
-    summaryKey,
-    summaryResult,
-    summaryParsed !== null,
-    summaryLastUpdated,
-    summaryLoading
-  );
-  const trendSuccessAt = useLastSuccessTimestamp(
-    trendKey,
-    trendResult,
-    trendParsed !== null,
-    trendLastUpdated,
-    trendLoading
-  );
-  const heatmapSuccessAt = useLastSuccessTimestamp(
-    heatmapKey,
-    heatmapResult,
-    heatmapParsed !== null,
-    heatmapLastUpdated,
-    heatmapLoading
-  );
-
   const summaryStatus = deriveStatus(
-    summaryParsed !== null,
-    summarySuccessAt !== null,
     summaryResult,
-    summaryLoading
+    summaryParsed !== null,
+    summaryLoading,
+    summaryError
   );
   const trendStatus = deriveStatus(
-    trendParsed !== null,
-    trendSuccessAt !== null,
     trendResult,
-    trendLoading
+    trendParsed !== null,
+    trendLoading,
+    trendError
   );
   const heatmapStatus = deriveIdleStatus(
-    heatmapParsed !== null,
-    heatmapSuccessAt !== null,
     heatmapResult,
-    heatmapLoading
+    heatmapParsed !== null,
+    heatmapLoading,
+    heatmapError
   );
+  // Once the user has loaded the on-demand heat map, a date change/key change
+  // must fetch the new range instead of showing idle/old-range data.
+  const heatmapPending = heatmapLoaded && heatmapStatus === 'idle';
+  const heatmapDisplayStatus: IdleLoadStatus = heatmapPending ? 'loading' : heatmapStatus;
   const summaryReady = summaryStatus === 'ready';
   const trendReady = trendStatus === 'ready';
-  const heatmapReady = heatmapStatus === 'ready';
+  const heatmapReady = heatmapDisplayStatus === 'ready';
+  const heatmapBusy = heatmapDisplayStatus === 'loading';
 
   // --- Summary datasets: today and month-to-date share the same derivation ---
   const summaryEntries = useMemo(() => summaryParsed?.allEntries ?? [], [summaryParsed]);
@@ -518,20 +485,64 @@ function DashboardContent({
     navigate(`/reports?${params.toString()}`);
   }, [navigate, quickAgent, fromDate, toDate]);
 
-  const refreshingAll = summaryLoading || trendLoading || heatmapLoading;
+  const refreshingAll = summaryLoading || trendLoading || heatmapBusy;
+
+  const handleHeatmapRefresh = useCallback(() => {
+    setHeatmapLoaded(true);
+    const freshToday = recheckToday();
+    if (freshToday !== today) {
+      // The date rolled over: new options derive from the new `today` and the
+      // loaded-key effect below initiates the fetch for the new range.
+      return;
+    }
+    lastHeatmapKeyRef.current = heatmapKey;
+    void heatmapRefresh();
+  }, [recheckToday, today, heatmapKey, heatmapRefresh]);
+
+  // A heat map hydrated from fresh cache counts as loaded so a later date
+  // rollover refreshes it for the new range instead of reverting to idle.
+  useEffect(() => {
+    if (heatmapResult !== null || heatmapError !== null) {
+      setHeatmapLoaded(true);
+    }
+  }, [heatmapResult, heatmapError]);
+
+  // Loaded heat maps follow date/range changes (e.g. midnight rollover) by
+  // fetching the new key instead of leaving stale/previous-range entries or
+  // reverting to idle. Never-loaded heat maps remain on demand.
+  useEffect(() => {
+    if (!heatmapLoaded) return;
+    if (lastHeatmapKeyRef.current === heatmapKey) return;
+    lastHeatmapKeyRef.current = heatmapKey;
+    if (heatmapResult !== null) return;
+    void heatmapRefresh();
+  }, [heatmapLoaded, heatmapKey, heatmapResult, heatmapRefresh]);
 
   const refreshAll = useCallback(() => {
+    const freshToday = recheckToday();
+    if (freshToday !== today) {
+      // Date changed: let the new query keys auto-fetch instead of refreshing
+      // the previous date's options through stale closures.
+      return;
+    }
     void summaryRefresh();
     void trendRefresh();
-    if (heatmapResult) void heatmapRefresh();
-  }, [summaryRefresh, trendRefresh, heatmapRefresh, heatmapResult]);
+    if (heatmapLoaded) void heatmapRefresh();
+  }, [
+    recheckToday,
+    today,
+    summaryRefresh,
+    trendRefresh,
+    heatmapRefresh,
+    heatmapLoaded,
+  ]);
 
   const lastSuccessAt = useMemo(() => {
-    const timestamps = [summarySuccessAt, trendSuccessAt].filter(
+    const timestamps = [summaryLastUpdated, trendLastUpdated].filter(
       (value): value is number => value !== null
     );
     return timestamps.length > 0 ? Math.max(...timestamps) : null;
-  }, [summarySuccessAt, trendSuccessAt]);
+  }, [summaryLastUpdated, trendLastUpdated]);
 
   const lastUpdatedText =
     lastSuccessAt !== null
@@ -677,7 +688,15 @@ function DashboardContent({
         {summaryStatus === 'error' && (
           <ReportErrorState
             message={t('dashboard.error.title')}
-            detail={describeReportError(summaryResult, t)}
+            detail={describeReportError(summaryError, t)}
+            retrying={summaryLoading}
+            onRetry={() => void summaryRefresh()}
+          />
+        )}
+        {summaryReady && summaryError && (
+          <ReportErrorState
+            message={t('dashboard.error.refreshFailed')}
+            detail={describeReportError(summaryError, t)}
             retrying={summaryLoading}
             onRetry={() => void summaryRefresh()}
           />
@@ -876,6 +895,15 @@ function DashboardContent({
             </p>
           )}
 
+          {trendReady && trendError && (
+            <ReportErrorState
+              message={t('dashboard.error.refreshFailed')}
+              detail={describeReportError(trendError, t)}
+              retrying={trendLoading}
+              onRetry={() => void trendRefresh()}
+            />
+          )}
+
           {trendStatus === 'loading' ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
               <div className="spinner" />
@@ -883,7 +911,7 @@ function DashboardContent({
           ) : trendStatus === 'error' ? (
             <ReportErrorState
               message={t('dashboard.error.title')}
-              detail={describeReportError(trendResult, t)}
+              detail={describeReportError(trendError, t)}
               retrying={trendLoading}
               onRetry={() => void trendRefresh()}
             />
@@ -984,24 +1012,24 @@ function DashboardContent({
           <div className="card-header">
             <div className="card-title">{t('dashboard.heatmap.title')}</div>
             <div className="card-header-actions">
-              {heatmapStatus === 'ready' && heatmapSuccessAt !== null && (
+              {heatmapReady && heatmapLastUpdated !== null && (
                 <span
                   className="cache-timestamp"
-                  title={new Date(heatmapSuccessAt).toLocaleString(language)}
+                  title={new Date(heatmapLastUpdated).toLocaleString(language)}
                 >
                   {t('common.updated', {
-                    time: relativeTime(heatmapSuccessAt, language),
+                    time: relativeTime(heatmapLastUpdated, language),
                   })}
                 </span>
               )}
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
-                onClick={() => void heatmapRefresh()}
-                disabled={heatmapLoading}
+                onClick={handleHeatmapRefresh}
+                disabled={heatmapBusy}
                 title={t('dashboard.heatmap.refresh')}
               >
-                {heatmapLoading ? (
+                {heatmapBusy ? (
                   <span
                     className="spinner"
                     style={{ width: '14px', height: '14px', borderWidth: '2px' }}
@@ -1018,18 +1046,27 @@ function DashboardContent({
             </div>
           </div>
 
-          {heatmapStatus === 'loading' ? (
+          {heatmapReady && heatmapError && (
+            <ReportErrorState
+              message={t('dashboard.error.refreshFailed')}
+              detail={describeReportError(heatmapError, t)}
+              retrying={heatmapLoading}
+              onRetry={handleHeatmapRefresh}
+            />
+          )}
+
+          {heatmapDisplayStatus === 'loading' ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
               <div className="spinner" />
             </div>
-          ) : heatmapStatus === 'error' ? (
+          ) : heatmapDisplayStatus === 'error' ? (
             <ReportErrorState
               message={t('dashboard.error.title')}
-              detail={describeReportError(heatmapResult, t)}
+              detail={describeReportError(heatmapError, t)}
               retrying={heatmapLoading}
-              onRetry={() => void heatmapRefresh()}
+              onRetry={handleHeatmapRefresh}
             />
-          ) : heatmapStatus === 'idle' ? (
+          ) : heatmapDisplayStatus === 'idle' ? (
             <div className="empty-state">
               <div className="empty-state-icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
@@ -1045,7 +1082,7 @@ function DashboardContent({
                 type="button"
                 className="btn btn-outline btn-sm"
                 style={{ marginTop: '12px' }}
-                onClick={() => void heatmapRefresh()}
+                onClick={handleHeatmapRefresh}
               >
                 {t('common.loadData')}
               </button>

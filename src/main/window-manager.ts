@@ -1,7 +1,7 @@
 import { BrowserWindow, app, screen } from 'electron';
 import path from 'path';
 import fs from 'fs';
-import { AppConfig, Language } from '../shared/types';
+import { AppConfig, Language, WindowResumedEvent, WindowResumedReason } from '../shared/types';
 import { translate } from '../shared/i18n';
 
 export class WindowManager {
@@ -93,6 +93,14 @@ export class WindowManager {
     this.mainWindow.on('closed', () => {
       this.mainWindow = null;
     });
+
+    this.mainWindow.on('show', () => {
+      this.notifyWindowResumed('window-show');
+    });
+
+    this.mainWindow.on('restore', () => {
+      this.notifyWindowResumed('restore');
+    });
   }
 
   private loadContent(): void {
@@ -137,6 +145,18 @@ export class WindowManager {
     }
     this.mainWindow.show();
     this.mainWindow.focus();
+    this.notifyWindowResumed('show');
+  }
+
+  /**
+   * Tell the renderer the window/system became active again so it can
+   * re-check the local date and refresh stale queries that include today.
+   */
+  public notifyWindowResumed(reason: WindowResumedReason): void {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
+    if (this.mainWindow.webContents.isDestroyed()) return;
+    const payload: WindowResumedEvent = { reason, at: Date.now() };
+    this.mainWindow.webContents.send('window:resumed', payload);
   }
 
   public toggleAlwaysOnTop(): boolean {

@@ -51,6 +51,28 @@ export function getTodayLocalDate(now: Date = new Date()): string {
   return formatLocalDate(now);
 }
 
+/** Milliseconds until the next local calendar midnight (00:00:00.000). */
+export function msUntilNextLocalMidnight(now: Date = new Date()): number {
+  const nextMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    0,
+    0,
+    0,
+    0
+  );
+  return Math.max(0, nextMidnight.getTime() - now.getTime());
+}
+
+/**
+ * Delay before the midnight recheck. A small buffer avoids firing a few
+ * milliseconds early (which would recheck the old date and reschedule).
+ */
+export function nextMidnightTimerDelay(now: Date = new Date()): number {
+  return Math.max(20, msUntilNextLocalMidnight(now) + 20);
+}
+
 export function addDays(isoDate: string, days: number): string {
   const dt = parseLocalDate(isoDate);
   dt.setDate(dt.getDate() + days);
