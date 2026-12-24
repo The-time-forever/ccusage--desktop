@@ -36,6 +36,11 @@ import {
 } from '@renderer/utils/report-capabilities';
 import { isJsonReportResult } from '@renderer/utils/report-validation';
 import { describeReportFailure } from '@renderer/utils/report-errors';
+import {
+  collectPartialInputWarnings,
+  mergeMissingPricingSummaries,
+  summarizeEntryMissingPricing,
+} from '@renderer/utils/report-warnings';
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
 import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
@@ -43,6 +48,7 @@ import AgentSwitcher from '@renderer/components/AgentSwitcher';
 import SelectDropdown from '@renderer/components/SelectDropdown';
 import DatePicker from '@renderer/components/DatePicker';
 import ReportErrorState from '@renderer/components/ReportErrorState';
+import ReportWarningState from '@renderer/components/ReportWarningState';
 import { useI18n } from '@renderer/i18n';
 
 /**
@@ -288,6 +294,21 @@ export default function Reports(_props: ReportsProps) {
     () => (parsed ? getReportTotals(parsed, effectivePeriod) : null),
     [parsed, effectivePeriod]
   );
+
+  const partialInputWarnings = useMemo(
+    () => collectPartialInputWarnings([result]),
+    [result]
+  );
+  const missingPricing = useMemo(() => {
+    if (!parsed) return { hasMissingPricing: false, unpricedModels: [] };
+    return mergeMissingPricingSummaries(
+      {
+        hasMissingPricing: parsed.hasMissingPricing,
+        unpricedModels: parsed.unpricedModels,
+      },
+      summarizeEntryMissingPricing(periodEntries)
+    );
+  }, [parsed, periodEntries]);
 
   const modelCount = useMemo(() => {
     const models = new Set<string>();
@@ -619,6 +640,12 @@ export default function Reports(_props: ReportsProps) {
                 <span style={{ marginLeft: '12px' }}>
                   {displayResult.success ? (
                     <span className="badge badge-success">{t('reports.success')}</span>
+                  ) : 'failureKind' in displayResult &&
+                    displayResult.failureKind === 'invalidOutput' ? (
+                    <span className="badge badge-error">{t('reports.failedInvalidJson')}</span>
+                  ) : 'failureKind' in displayResult &&
+                    displayResult.failureKind === 'exception' ? (
+                    <span className="badge badge-error">{t('reports.failedRequest')}</span>
                   ) : (
                     <span className="badge badge-error">{t('reports.failed', { code: displayResult.exitCode })}</span>
                   )}
@@ -628,6 +655,26 @@ export default function Reports(_props: ReportsProps) {
                 </span>
               </div>
             </div>
+
+            {result?.success &&
+              (partialInputWarnings.length > 0 || missingPricing.hasMissingPricing) && (
+                <div className="report-warning-stack">
+                  {partialInputWarnings.length > 0 && (
+                    <ReportWarningState
+                      title={t('reportWarning.partialInput.title')}
+                      detail={t('reportWarning.partialInput.detail')}
+                      diagnostics={partialInputWarnings}
+                    />
+                  )}
+                  {missingPricing.hasMissingPricing && (
+                    <ReportWarningState
+                      title={t('reportWarning.pricing.title')}
+                      detail={t('reportWarning.pricing.detail')}
+                      models={missingPricing.unpricedModels}
+                    />
+                  )}
+                </div>
+              )}
 
             <div className="tabs">
               {jsonEnabled && result?.success && (
@@ -658,6 +705,11 @@ export default function Reports(_props: ReportsProps) {
                 <div className="stat-card" title={t('reports.estimatedCostHint')}>
                   <div className="stat-label">{t('reports.estimatedCost')}</div>
                   <div className="stat-value">{formatMaybeNumber(totals.totalCost, formatCost)}</div>
+                  {missingPricing.hasMissingPricing && (
+                    <div className="stat-change report-cost-warning">
+                      {t('reportWarning.pricing.title')}
+                    </div>
+                  )}
                 </div>
                 <div className="stat-card">
                   <div className="stat-label">{t('reports.totalTokens')}</div>
@@ -888,6 +940,18 @@ export default function Reports(_props: ReportsProps) {
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {!displayResult && loading && (
+          <div className="card">
+            <div className="empty-state" role="status">
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+                <div className="spinner" />
+              </div>
+              <h3>{t('reports.loadingReport')}</h3>
+              <p>{t('reports.loadingReportHint')}</p>
+            </div>
           </div>
         )}
 

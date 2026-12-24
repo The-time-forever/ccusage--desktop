@@ -55,6 +55,11 @@ import {
   type ReportIdleLoadStatus,
 } from '@renderer/utils/report-errors';
 import { isJsonReportResult } from '@renderer/utils/report-validation';
+import {
+  collectPartialInputWarnings,
+  mergeMissingPricingSummaries,
+  summarizeEntryMissingPricing,
+} from '@renderer/utils/report-warnings';
 import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
 import HeatMapChart from '@renderer/components/charts/HeatMapChart';
@@ -64,6 +69,7 @@ import DayDetailContent from '@renderer/components/DayDetailContent';
 import DayDetailDialog from '@renderer/components/DayDetailDialog';
 import MonthDetailDialog from '@renderer/components/MonthDetailDialog';
 import ReportErrorState from '@renderer/components/ReportErrorState';
+import ReportWarningState from '@renderer/components/ReportWarningState';
 import { useI18n } from '@renderer/i18n';
 import { formatDisplayDate } from '@renderer/i18n/format';
 
@@ -507,6 +513,50 @@ function DashboardContent({
     return [...agents];
   }, [summaryEntries, trendEntries, heatmapEntries]);
 
+  // --- Non-fatal warnings for successful results ---
+  // Combined queries share one result; split summary/trend warnings are
+  // deduplicated by diagnostics text. Failed queries never add warnings here.
+  const mainPartialInputWarnings = useMemo(
+    () =>
+      collectPartialInputWarnings(
+        isCombined ? [combinedResult] : [summaryResult, trendResult]
+      ),
+    [isCombined, combinedResult, summaryResult, trendResult]
+  );
+
+  const mainPricing = useMemo(() => {
+    const parsedPricing = [summaryQueryParsed, trendQueryParsed]
+      .filter((parsed): parsed is NonNullable<typeof parsed> => parsed !== null)
+      .map((parsed) => ({
+        hasMissingPricing: parsed.hasMissingPricing,
+        unpricedModels: parsed.unpricedModels,
+      }));
+    return mergeMissingPricingSummaries(
+      ...parsedPricing,
+      summarizeEntryMissingPricing(summaryEntries),
+      trendReady ? summarizeEntryMissingPricing(trendEntries) : null
+    );
+  }, [summaryQueryParsed, trendQueryParsed, summaryEntries, trendEntries, trendReady]);
+
+  const heatmapPartialInputWarnings = useMemo(
+    () => collectPartialInputWarnings([heatmapResult]),
+    [heatmapResult]
+  );
+
+  const heatmapPricing = useMemo(
+    () =>
+      mergeMissingPricingSummaries(
+        heatmapParsed
+          ? {
+              hasMissingPricing: heatmapParsed.hasMissingPricing,
+              unpricedModels: heatmapParsed.unpricedModels,
+            }
+          : null,
+        summarizeEntryMissingPricing(heatmapEntries)
+      ),
+    [heatmapParsed, heatmapEntries]
+  );
+
   // --- Shared day detail resolver: one canonical day view regardless of trigger ---
   const selectedDayDetail = useMemo<DayDetail | null>(() => {
     if (detailTarget?.kind !== 'day') return null;
@@ -827,6 +877,25 @@ function DashboardContent({
             retrying={summaryQueryLoading}
             onRetry={() => void refreshSummaryQuery()}
           />
+        )}
+
+        {(mainPartialInputWarnings.length > 0 || mainPricing.hasMissingPricing) && (
+          <div className="report-warning-stack">
+            {mainPartialInputWarnings.length > 0 && (
+              <ReportWarningState
+                title={t('reportWarning.partialInput.title')}
+                detail={t('reportWarning.partialInput.detail')}
+                diagnostics={mainPartialInputWarnings}
+              />
+            )}
+            {mainPricing.hasMissingPricing && (
+              <ReportWarningState
+                title={t('reportWarning.pricing.title')}
+                detail={t('reportWarning.pricing.detail')}
+                models={mainPricing.unpricedModels}
+              />
+            )}
+          </div>
         )}
 
         {/* Fixed summary: today + month-to-date, independent of chart range */}
@@ -1176,6 +1245,26 @@ function DashboardContent({
               </div>
             </div>
           </div>
+
+          {heatmapReady &&
+            (heatmapPartialInputWarnings.length > 0 || heatmapPricing.hasMissingPricing) && (
+              <div className="report-warning-stack">
+                {heatmapPartialInputWarnings.length > 0 && (
+                  <ReportWarningState
+                    title={t('reportWarning.partialInput.title')}
+                    detail={t('reportWarning.partialInput.detail')}
+                    diagnostics={heatmapPartialInputWarnings}
+                  />
+                )}
+                {heatmapPricing.hasMissingPricing && (
+                  <ReportWarningState
+                    title={t('reportWarning.pricing.title')}
+                    detail={t('reportWarning.pricing.detail')}
+                    models={heatmapPricing.unpricedModels}
+                  />
+                )}
+              </div>
+            )}
 
           {heatmapReady && heatmapError && (
             <ReportErrorState

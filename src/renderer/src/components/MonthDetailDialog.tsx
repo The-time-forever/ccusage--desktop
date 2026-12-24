@@ -9,6 +9,7 @@ import {
 } from '@renderer/utils/day-detail';
 import DetailMetric from './DetailMetric';
 import Modal from './Modal';
+import ReportWarningState from './ReportWarningState';
 
 interface MonthDetailDialogProps {
   detail: MonthDetail;
@@ -74,6 +75,16 @@ export default function MonthDetailDialog({
       </div>
 
       <p className="breakdown-formula">{t('dashboard.breakdown.cacheHitFormula')}</p>
+
+      {detail.hasMissingPricing && (
+        <div className="report-warning-stack">
+          <ReportWarningState
+            title={t('reportWarning.pricing.title')}
+            detail={t('reportWarning.pricing.detail')}
+            models={detail.unpricedModels}
+          />
+        </div>
+      )}
 
       <h3 className="detail-section-title">{t('dashboard.monthDetail.dailyList')}</h3>
       {detail.days.length === 0 ? (

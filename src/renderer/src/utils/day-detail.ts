@@ -1,10 +1,10 @@
 import type { DayEntry, ModelBreakdown, ModelEntry } from '@shared/report-types';
 import {
-  getEntryModelBreakdowns,
   resolveModelTokens,
   summarizeModelTokenCoverage,
   type ModelTokenCoverage,
 } from './model-usage';
+import { summarizeEntryMissingPricing } from './report-warnings';
 
 /** A numeric field from the CLI output. `present` separates a real 0 from a missing value. */
 export interface NumericField {
@@ -27,6 +27,8 @@ export interface ModelDetailRow {
   cacheReadTokens: NumericField;
   cacheCreationTokens: NumericField;
   cost: NumericField;
+  /** True when the CLI flagged this model as missing pricing data. */
+  missingPricing?: boolean;
 }
 
 export interface DayDetail {
@@ -42,6 +44,10 @@ export interface DayDetail {
   models: ModelDetailRow[];
   /** Completeness of model-level token totals relative to the day total. */
   modelTokenCoverage: ModelTokenCoverage;
+  /** True when any model on this day lacks pricing data. */
+  hasMissingPricing: boolean;
+  /** Deduplicated model names without pricing data. */
+  unpricedModels: string[];
 }
 
 export interface MonthDetail {
@@ -58,6 +64,10 @@ export interface MonthDetail {
   activeDays: number;
   /** Days with recorded usage, newest first. */
   days: DayDetail[];
+  /** True when any model in the month lacks pricing data. */
+  hasMissingPricing: boolean;
+  /** Deduplicated model names without pricing data. */
+  unpricedModels: string[];
 }
 
 interface ModelAccumulator {
@@ -67,6 +77,7 @@ interface ModelAccumulator {
   cacheReadTokens: NumericField[];
   cacheCreationTokens: NumericField[];
   cost: NumericField[];
+  missingPricing: boolean;
 }
 
 function zeroField(): NumericField {
@@ -154,6 +165,7 @@ interface RawModelUsage {
   cacheReadTokens: NumericField;
   cacheCreationTokens: NumericField;
   cost: NumericField;
+  missingPricing: boolean;
 }
 
 function modelsForEntry(entry: DayEntry): RawModelUsage[] {
@@ -173,11 +185,16 @@ function modelsForEntry(entry: DayEntry): RawModelUsage[] {
         cacheReadTokens: toField(model.cacheReadTokens),
         cacheCreationTokens: toField(model.cacheCreationTokens),
         cost: costField,
+        missingPricing: model.missingPricing === true,
       };
     });
   }
 
-  const breakdowns: ModelBreakdown[] = getEntryModelBreakdowns(entry);
+  // Read the raw breakdown rows so missing cost/cache fields are not turned
+  // into zeros before this detail view inspects them.
+  const breakdowns: ModelBreakdown[] = Array.isArray(entry.modelBreakdowns)
+    ? entry.modelBreakdowns
+    : [];
   return breakdowns.map((model) => ({
     modelName: model.modelName,
     totalTokens: resolvedTotalField(model),
@@ -186,6 +203,7 @@ function modelsForEntry(entry: DayEntry): RawModelUsage[] {
     cacheReadTokens: toField(model.cacheReadTokens),
     cacheCreationTokens: toField(model.cacheCreationTokens),
     cost: toField(model.cost),
+    missingPricing: model.missingPricing === true,
   }));
 }
 
@@ -202,6 +220,7 @@ function buildModelRows(entries: DayEntry[]): ModelDetailRow[] {
         cacheReadTokens: [],
         cacheCreationTokens: [],
         cost: [],
+        missingPricing: false,
       };
       byModel.set(modelName, acc);
     }
@@ -217,6 +236,7 @@ function buildModelRows(entries: DayEntry[]): ModelDetailRow[] {
       acc.cacheReadTokens.push(model.cacheReadTokens);
       acc.cacheCreationTokens.push(model.cacheCreationTokens);
       acc.cost.push(model.cost);
+      if (model.missingPricing) acc.missingPricing = true;
     }
   }
 
@@ -228,6 +248,7 @@ function buildModelRows(entries: DayEntry[]): ModelDetailRow[] {
     cacheReadTokens: sumFields(acc.cacheReadTokens),
     cacheCreationTokens: sumFields(acc.cacheCreationTokens),
     cost: sumFields(acc.cost),
+    ...(acc.missingPricing ? { missingPricing: true } : {}),
   }));
 
   const seen = new Set(rows.map((row) => row.modelName));
@@ -259,6 +280,7 @@ function buildModelRows(entries: DayEntry[]): ModelDetailRow[] {
  */
 export function buildDayDetail(date: string, entries: DayEntry[]): DayDetail {
   const modelTokenCoverage = summarizeModelTokenCoverage(entries);
+  const pricing = summarizeEntryMissingPricing(entries);
   if (entries.length === 0) {
     const inputTokens = zeroField();
     const cacheReadTokens = zeroField();
@@ -275,6 +297,8 @@ export function buildDayDetail(date: string, entries: DayEntry[]): DayDetail {
       cacheHitRate: computeCacheHitRate(inputTokens, cacheReadTokens, cacheCreationTokens),
       models: [],
       modelTokenCoverage,
+      hasMissingPricing: false,
+      unpricedModels: [],
     };
   }
 
@@ -299,6 +323,8 @@ export function buildDayDetail(date: string, entries: DayEntry[]): DayDetail {
     cacheHitRate: computeCacheHitRate(inputTokens, cacheReadTokens, cacheCreationTokens),
     models: buildModelRows(entries),
     modelTokenCoverage,
+    hasMissingPricing: pricing.hasMissingPricing,
+    unpricedModels: pricing.unpricedModels,
   };
 }
 
@@ -332,6 +358,7 @@ export function buildMonthDetail(
     inRange.map((entry) => toField(entry.cacheCreationTokens))
   );
   const cost = sumFields(inRange.map(entryCost));
+  const pricing = summarizeEntryMissingPricing(inRange);
 
   return {
     monthStart,
@@ -346,6 +373,8 @@ export function buildMonthDetail(
     cacheHitRate: computeCacheHitRate(inputTokens, cacheReadTokens, cacheCreationTokens),
     activeDays: byDate.size,
     days,
+    hasMissingPricing: pricing.hasMissingPricing,
+    unpricedModels: pricing.unpricedModels,
   };
 }
 

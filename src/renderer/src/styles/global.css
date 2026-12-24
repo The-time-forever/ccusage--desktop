@@ -1482,6 +1482,63 @@ h4 {
   margin-bottom: 0;
 }
 
+.report-warning-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 20px;
+  min-width: 0;
+}
+
+.report-warning-stack .dashboard-alert {
+  margin-bottom: 0;
+}
+
+.card .report-warning-stack {
+  margin-bottom: 16px;
+}
+
+.report-warning-alert {
+  align-items: flex-start;
+}
+
+.report-warning-alert .dashboard-alert-body {
+  flex: 1 1 240px;
+  max-width: 100%;
+}
+
+.report-warning-diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.report-warning-diagnostics pre {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 140px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.report-cost-warning {
+  color: var(--accent-warning);
+  font-size: 12px;
+  margin-top: 6px;
+}
+
 .breakdown-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));

@@ -31,6 +31,7 @@ import {
   type ChartMetric,
   type Granularity,
 } from './date-range';
+import { summarizeReportMissingPricing } from './report-warnings';
 
 export type { ChartMetric, Granularity } from './date-range';
 
@@ -52,6 +53,10 @@ export interface ParsedReport {
    * should use getReportEntries(parsed, period) instead so sections never mix.
    */
   allEntries: DayEntry[];
+  /** Deduplicated model names with missing pricing data across all sources. */
+  unpricedModels: string[];
+  /** True when any unpriced/missingPricing signal was present in the report. */
+  hasMissingPricing: boolean;
 }
 
 export interface ReportTotals {
@@ -134,67 +139,87 @@ function extractBlocks(rawBlocks: unknown): BillingBlock[] {
 }
 
 function summarizeEntries(entries: DayEntry[]): ReportTotals {
-  const result: ReportTotals = {};
-  const add = (key: keyof ReportTotals, value: number | undefined): void => {
-    if (value === undefined) return;
-    result[key] = (result[key] ?? 0) + value;
+  const empty: ReportTotals = {
+    totalTokens: undefined,
+    inputTokens: undefined,
+    outputTokens: undefined,
+    totalCost: undefined,
+    cacheCreationTokens: undefined,
+    cacheReadTokens: undefined,
   };
-  for (const entry of entries) {
-    add('totalTokens', isFiniteNumber(entry.totalTokens) ? entry.totalTokens : undefined);
-    add('inputTokens', isFiniteNumber(entry.inputTokens) ? entry.inputTokens : undefined);
-    add('outputTokens', isFiniteNumber(entry.outputTokens) ? entry.outputTokens : undefined);
-    const cost = isFiniteNumber(entry.totalCost)
-      ? entry.totalCost
-      : isFiniteNumber(entry.costUSD)
-        ? entry.costUSD
-        : undefined;
-    add('totalCost', cost);
-    add(
-      'cacheCreationTokens',
-      isFiniteNumber(entry.cacheCreationTokens) ? entry.cacheCreationTokens : undefined
-    );
-    add('cacheReadTokens', isFiniteNumber(entry.cacheReadTokens) ? entry.cacheReadTokens : undefined);
-  }
-  return result;
+  if (entries.length === 0) return empty;
+
+  const sumFinite = (getter: (entry: DayEntry) => unknown): number | undefined => {
+    let sum = 0;
+    for (const entry of entries) {
+      const value = getter(entry);
+      if (!isFiniteNumber(value)) return undefined;
+      sum += value;
+    }
+    return sum;
+  };
+
+  return {
+    totalTokens: sumFinite((entry) => entry.totalTokens),
+    inputTokens: sumFinite((entry) => entry.inputTokens),
+    outputTokens: sumFinite((entry) => entry.outputTokens),
+    totalCost: sumFinite((entry) =>
+      isFiniteNumber(entry.totalCost)
+        ? entry.totalCost
+        : isFiniteNumber(entry.costUSD)
+          ? entry.costUSD
+          : undefined
+    ),
+    cacheCreationTokens: sumFinite((entry) => entry.cacheCreationTokens),
+    cacheReadTokens: sumFinite((entry) => entry.cacheReadTokens),
+  };
 }
 
 function summarizeBlocks(blocks: BillingBlock[]): ReportTotals {
-  const result: ReportTotals = {};
-  const add = (key: keyof ReportTotals, value: number | undefined): void => {
-    if (value === undefined) return;
-    result[key] = (result[key] ?? 0) + value;
+  const empty: ReportTotals = {
+    totalTokens: undefined,
+    inputTokens: undefined,
+    outputTokens: undefined,
+    totalCost: undefined,
+    cacheCreationTokens: undefined,
+    cacheReadTokens: undefined,
   };
-  for (const block of blocks) {
-    const counts = block.tokenCounts;
-    add('inputTokens', isFiniteNumber(counts?.inputTokens) ? counts.inputTokens : undefined);
-    add('outputTokens', isFiniteNumber(counts?.outputTokens) ? counts.outputTokens : undefined);
-    add(
-      'cacheCreationTokens',
-      isFiniteNumber(counts?.cacheCreationInputTokens)
-        ? counts.cacheCreationInputTokens
-        : undefined
-    );
-    add(
-      'cacheReadTokens',
-      isFiniteNumber(counts?.cacheReadInputTokens) ? counts.cacheReadInputTokens : undefined
-    );
+  if (blocks.length === 0) return empty;
 
-    let totalTokens: number | undefined;
-    if (isFiniteNumber(block.totalTokens)) {
-      totalTokens = block.totalTokens;
-    } else if (counts) {
-      const parts = [
-        counts.inputTokens,
-        counts.outputTokens,
-        counts.cacheCreationInputTokens,
-        counts.cacheReadInputTokens,
-      ].filter(isFiniteNumber);
-      if (parts.length > 0) totalTokens = parts.reduce((sum, value) => sum + value, 0);
+  const sumFinite = (getter: (block: BillingBlock) => unknown): number | undefined => {
+    let sum = 0;
+    for (const block of blocks) {
+      const value = getter(block);
+      if (!isFiniteNumber(value)) return undefined;
+      sum += value;
     }
-    add('totalTokens', totalTokens);
-    add('totalCost', isFiniteNumber(block.costUSD) ? block.costUSD : undefined);
-  }
-  return result;
+    return sum;
+  };
+
+  const blockTotalTokens = (block: BillingBlock): number | undefined => {
+    if (isFiniteNumber(block.totalTokens)) return block.totalTokens;
+    const counts = block.tokenCounts;
+    if (!counts) return undefined;
+    const parts = [
+      counts.inputTokens,
+      counts.outputTokens,
+      counts.cacheCreationInputTokens,
+      counts.cacheReadInputTokens,
+    ];
+    if (!parts.every(isFiniteNumber)) return undefined;
+    return parts.reduce((sum, value) => sum + value, 0);
+  };
+
+  return {
+    inputTokens: sumFinite((block) => block.tokenCounts?.inputTokens),
+    outputTokens: sumFinite((block) => block.tokenCounts?.outputTokens),
+    cacheCreationTokens: sumFinite(
+      (block) => block.tokenCounts?.cacheCreationInputTokens
+    ),
+    cacheReadTokens: sumFinite((block) => block.tokenCounts?.cacheReadInputTokens),
+    totalTokens: sumFinite(blockTotalTokens),
+    totalCost: sumFinite((block) => block.costUSD),
+  };
 }
 
 /** Entries belonging to the selected report period (blocks returns []). */
@@ -278,9 +303,17 @@ export function parseReportJson(raw: string): ParsedReport | null {
     let cliTotals: SummaryEntry | null = null;
     if (json.totals && typeof json.totals === 'object') {
       cliTotals = { ...json.totals };
+      if (Array.isArray(cliTotals.unpricedModels)) {
+        cliTotals.unpricedModels = cliTotals.unpricedModels.filter(
+          (item): item is string => typeof item === 'string'
+        );
+      }
       if (cliTotals.totalCost === undefined && typeof cliTotals.costUSD === 'number') {
         cliTotals.totalCost = cliTotals.costUSD;
-      } else if ((cliTotals.totalCost === undefined || cliTotals.totalCost === 0) && cliTotals.costUSD) {
+      } else if (
+        (cliTotals.totalCost === undefined || cliTotals.totalCost === 0) &&
+        cliTotals.costUSD
+      ) {
         cliTotals.totalCost = cliTotals.costUSD;
       }
     }
@@ -295,33 +328,20 @@ export function parseReportJson(raw: string): ParsedReport | null {
       monthly.length === 0 &&
       sessions.length === 0
     ) {
-      const summed = summarizeBlocks(blocks);
-      totals = {
-        totalTokens: summed.totalTokens ?? 0,
-        inputTokens: summed.inputTokens ?? 0,
-        outputTokens: summed.outputTokens ?? 0,
-        totalCost: summed.totalCost ?? 0,
-        cacheCreationTokens: summed.cacheCreationTokens,
-        cacheReadTokens: summed.cacheReadTokens,
-      };
+      // Keep missing fields undefined instead of fabricating zeros.
+      totals = { ...summarizeBlocks(blocks) };
     } else {
-      const fallbackTotals: SummaryEntry = {
-        totalTokens: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-        totalCost: 0,
-      };
-      const sumCost = allEntries.reduce((s, e) => s + (e.totalCost ?? 0), 0);
-      const sumTokens = allEntries.reduce((s, e) => s + (e.totalTokens ?? 0), 0);
-      const sumInput = allEntries.reduce((s, e) => s + (e.inputTokens ?? 0), 0);
-      const sumOutput = allEntries.reduce((s, e) => s + (e.outputTokens ?? 0), 0);
-      Object.assign(fallbackTotals, {
-        totalCost: sumCost,
-        totalTokens: sumTokens,
-        inputTokens: sumInput,
-        outputTokens: sumOutput,
-      });
-      totals = fallbackTotals;
+      totals = { ...summarizeEntries(allEntries) };
+    }
+
+    const pricing = summarizeReportMissingPricing(json, [
+      ...daily,
+      ...weekly,
+      ...monthly,
+      ...sessions,
+    ]);
+    if (!cliTotals && pricing.unpricedModels.length > 0) {
+      totals = { ...totals, unpricedModels: [...pricing.unpricedModels] };
     }
 
     return {
@@ -336,6 +356,8 @@ export function parseReportJson(raw: string): ParsedReport | null {
       byModel,
       byDate,
       allEntries,
+      unpricedModels: pricing.unpricedModels,
+      hasMissingPricing: pricing.hasMissingPricing,
     };
   } catch {
     return null;

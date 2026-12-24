@@ -8,6 +8,7 @@ import {
 } from '@renderer/utils/day-detail';
 import { describeModelTokenCoverage } from '@renderer/utils/model-usage';
 import DetailMetric from './DetailMetric';
+import ReportWarningState from './ReportWarningState';
 
 interface DayDetailContentProps {
   detail: DayDetail;
@@ -67,6 +68,16 @@ export default function DayDetailContent({ detail }: DayDetailContentProps) {
       </div>
 
       <p className="breakdown-formula">{t('dashboard.breakdown.cacheHitFormula')}</p>
+
+      {detail.hasMissingPricing && (
+        <div className="report-warning-stack">
+          <ReportWarningState
+            title={t('reportWarning.pricing.title')}
+            detail={t('reportWarning.pricing.detail')}
+            models={detail.unpricedModels}
+          />
+        </div>
+      )}
 
       <h3 className="detail-section-title">{t('dashboard.dayDetail.models')}</h3>
       {coverageNotice && (

@@ -58,6 +58,10 @@ export interface DayEntry {
   lastActivity?: string;
   directory?: string;
   sessionFile?: string;
+  /** True when pricing data is unavailable for this entry / its models. */
+  missingPricing?: boolean;
+  /** Model names from this entry that lack pricing data, when reported. */
+  unpricedModels?: string[];
 }
 
 export interface BlockTokenCounts {
@@ -100,16 +104,18 @@ export interface PeriodGroup {
 }
 
 export interface SummaryEntry {
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  totalCost: number;
+  /** Numeric fields are optional so missing CLI fields stay distinguishable from 0. */
+  totalTokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalCost?: number;
   costUSD?: number;
   credits?: number;
   cacheCreationTokens?: number;
   cacheReadTokens?: number;
   reasoningOutputTokens?: number;
   unpricedModels?: string[];
+  missingPricing?: boolean;
 }
 
 export interface ReportJson {
