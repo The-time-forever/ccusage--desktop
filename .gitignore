@@ -15,3 +15,5 @@ coverage
 .npmrc
 .idea
 .DS_Store
+# Local project-scoped skills (workflow notes kept out of git).
+.opencode/skills/
