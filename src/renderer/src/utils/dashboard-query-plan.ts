@@ -23,6 +23,7 @@
  *   A purely historical trend query therefore keeps the longer historical
  *   cache TTL instead of being polluted by a query that includes today.
  */
+import type { ReportOptions } from '@shared/types';
 import { addDays, isValidIsoDate } from './date-range';
 import type { MissingPricingSummary } from './report-warnings';
 
@@ -407,4 +408,24 @@ export function filterEntriesByDateRange<T extends { date?: string }>(
   to: string
 ): T[] {
   return entries.filter((entry) => !!entry.date && entry.date >= from && entry.date <= to);
+}
+
+/**
+ * Report options for one dashboard main/trend daily query. All-agents view
+ * explicitly requests `--by-agent` breakdowns; agent-specific queries omit it.
+ */
+export function buildDashboardReportOptions(
+  window: DashboardQueryWindow | null,
+  agent: string | undefined,
+  byAgent: boolean
+): ReportOptions | null {
+  if (!window) return null;
+  return {
+    agent,
+    period: 'daily',
+    json: true,
+    ...(byAgent ? { byAgent: true } : {}),
+    since: window.since,
+    until: window.until,
+  };
 }

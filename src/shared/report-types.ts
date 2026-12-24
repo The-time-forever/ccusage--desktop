@@ -30,6 +30,28 @@ export interface ModelEntry {
   isFallback?: boolean;
 }
 
+/**
+ * Per-agent row inside a daily unified row when the CLI is called with
+ * `--by-agent`. Numeric fields stay optional so malformed or partial output
+ * remains distinguishable from a real zero.
+ */
+export interface AgentBreakdown {
+  agent: string;
+  totalTokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalCost?: number;
+  costUSD?: number;
+  cacheCreationTokens?: number;
+  cacheReadTokens?: number;
+  reasoningOutputTokens?: number;
+  modelBreakdowns?: ModelBreakdown[];
+  modelsUsed?: string[];
+  models?: Record<string, ModelEntry>;
+  missingPricing?: boolean;
+  unpricedModels?: string[];
+}
+
 export interface DayEntry {
   date?: string;
   week?: string;
@@ -49,6 +71,8 @@ export interface DayEntry {
   project?: string;
   modelBreakdowns: ModelBreakdown[];
   modelsUsed: string[];
+  /** Per-agent breakdowns from unified `--by-agent` daily rows. */
+  agents?: AgentBreakdown[];
   messageCount?: number;
   metadata?: Record<string, unknown>;
   /** Codex-style: models as an object keyed by model name */

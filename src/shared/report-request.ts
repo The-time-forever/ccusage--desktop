@@ -44,6 +44,9 @@ export function buildReportArgs(
   if (options.project && capabilities.options.project) {
     args.push('--project', options.project);
   }
+  if (options.byAgent && capabilities.options.byAgent) {
+    args.push('--by-agent');
+  }
   if (options.json && capabilities.options.json) {
     args.push('--json');
   }
@@ -56,6 +59,7 @@ export interface ResolveReportRequestInput {
   since?: string;
   until?: string;
   project?: string;
+  byAgent?: boolean;
   asJson: boolean;
   capabilities: ReportCapabilities | null | undefined;
 }
@@ -94,6 +98,7 @@ export function resolveReportRequest(
   if (input.since && capabilities.options.since) options.since = input.since;
   if (input.until && capabilities.options.until) options.until = input.until;
   if (input.project && capabilities.options.project) options.project = input.project;
+  if (input.byAgent && capabilities.options.byAgent) options.byAgent = true;
 
   const args = buildReportArgs(options, capabilities);
   return {

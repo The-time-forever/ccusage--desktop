@@ -176,6 +176,7 @@ const stub: ElectronAPI = {
       const projectSupported =
         agent === 'claude' ||
         (!agent && (effectivePeriod === 'session' || effectivePeriod === 'blocks'));
+      const byAgentSupported = !agent && effectivePeriod === 'daily';
       return {
         agent,
         periods,
@@ -186,9 +187,14 @@ const stub: ElectronAPI = {
           since: true,
           until: true,
           project: projectSupported,
-          flags: projectSupported
-            ? ['json', 'since', 'until', 'project']
-            : ['json', 'since', 'until']
+          byAgent: byAgentSupported,
+          flags: [
+            'json',
+            'since',
+            'until',
+            ...(projectSupported ? ['project'] : []),
+            ...(byAgentSupported ? ['by-agent'] : [])
+          ]
         },
         resolved: true
       };

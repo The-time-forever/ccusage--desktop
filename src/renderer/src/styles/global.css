@@ -2158,3 +2158,72 @@ h4 {
     padding: 16px;
   }
 }
+
+/* ========================================
+   Agent Usage Ranking
+   ======================================== */
+
+.agent-ranking-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-sm);
+  background-color: var(--bg-elevated);
+}
+
+.agent-ranking-table {
+  width: 100%;
+  min-width: 280px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.agent-ranking-table th,
+.agent-ranking-table td {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.agent-ranking-table th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background-color: var(--bg-secondary);
+  white-space: nowrap;
+}
+
+.agent-ranking-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.agent-ranking-table tbody tr:hover td {
+  background-color: var(--bg-hover);
+}
+
+.agent-ranking-table .agent-ranking-rank {
+  width: 1%;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.agent-ranking-table .agent-ranking-name {
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.agent-ranking-table .numeric {
+  text-align: right;
+  white-space: nowrap;
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--text-primary);
+}
+
+.agent-ranking-table th.numeric {
+  font-family: var(--font-family);
+  color: var(--text-secondary);
+}

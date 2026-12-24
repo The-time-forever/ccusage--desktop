@@ -160,6 +160,9 @@ const en = {
   'dashboard.generateReport': 'Generate Report',
   'dashboard.manageAgents': 'Manage Agents',
   'dashboard.configureApp': 'Configure App',
+  'dashboard.agentRanking.title': 'Agents',
+  'dashboard.agentRanking.meta': '{active} active · {supported} supported',
+  'dashboard.agentRanking.rank': '#',
 
   'period.daily': 'Daily',
   'period.weekly': 'Weekly',
@@ -579,6 +582,9 @@ const zhCN: Record<TranslationKey, string> = {
   'dashboard.generateReport': '生成报告',
   'dashboard.manageAgents': '管理代理',
   'dashboard.configureApp': '配置应用',
+  'dashboard.agentRanking.title': '代理',
+  'dashboard.agentRanking.meta': '{active} 个有记录 · {supported} 个支持',
+  'dashboard.agentRanking.rank': '#',
 
   'period.daily': '每日',
   'period.weekly': '每周',

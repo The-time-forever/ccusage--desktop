@@ -46,12 +46,12 @@ function validateDateInput(value: unknown, name: string): string | undefined {
   return value;
 }
 
-function validateReportOptions(raw: unknown): ReportOptions {
+export function validateReportOptions(raw: unknown): ReportOptions {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new ReportInputError('invalidOptions', 'Invalid report options.');
   }
   const input = raw as Record<string, unknown>;
-  const allowed = new Set(['agent', 'period', 'since', 'until', 'project', 'json']);
+  const allowed = new Set(['agent', 'period', 'since', 'until', 'project', 'json', 'byAgent']);
   for (const key of Object.keys(input)) {
     if (!allowed.has(key)) {
       throw new ReportInputError('invalidOptions', `Unknown report option: ${key}`);
@@ -80,6 +80,12 @@ function validateReportOptions(raw: unknown): ReportOptions {
       throw new ReportInputError('invalidOptions', 'Invalid json parameter.');
     }
     options.json = input.json;
+  }
+  if (input.byAgent !== undefined) {
+    if (typeof input.byAgent !== 'boolean') {
+      throw new ReportInputError('invalidOptions', 'Invalid byAgent parameter.');
+    }
+    options.byAgent = input.byAgent;
   }
   return options;
 }
