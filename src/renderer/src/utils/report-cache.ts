@@ -42,6 +42,7 @@ export function cacheKey(options: ReportOptions): string {
     until: options.until ?? '',
     project: options.project ?? '',
     json: options.json ?? false,
+    byAgent: options.byAgent ?? false,
   });
 }
 

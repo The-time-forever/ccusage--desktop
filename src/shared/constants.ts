@@ -84,6 +84,7 @@ export function createFallbackReportCapabilities(
       since: true,
       until: true,
       project: false,
+      byAgent: false,
       flags: ['json', 'since', 'until']
     },
     resolved: false

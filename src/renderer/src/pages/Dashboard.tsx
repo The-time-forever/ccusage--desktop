@@ -29,6 +29,7 @@ import {
   type DashboardFilters,
 } from '@renderer/utils/dashboard-filters';
 import {
+  buildDashboardReportOptions,
   deriveSplitTrendStatus,
   filterEntriesByDateRange,
   isSameSummaryIdentity,
@@ -51,6 +52,8 @@ import {
 } from '@renderer/utils/day-detail';
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
 import { useLocalToday } from '@renderer/hooks/use-local-today';
+import { useSupportedAgents } from '@renderer/hooks/use-supported-agents';
+import { buildAgentRanking } from '@renderer/utils/agent-ranking';
 import {
   deriveIdleReportStatus,
   deriveReportStatus,
@@ -230,6 +233,8 @@ function DashboardContent({
   const monthStart = getMonthStart(today);
   const heatmapSinceDate = addDays(today, -(HEATMAP_WINDOW_DAYS - 1));
   const agentOption = quickAgent === ALL_AGENTS ? undefined : quickAgent;
+  const byAgentOption = quickAgent === ALL_AGENTS;
+  const supportedAgents = useSupportedAgents();
 
   const resolvedRange = useMemo(
     () => resolveDateRange(rangePreset, today, { since: customSince, until: customUntil }),
@@ -258,44 +263,23 @@ function DashboardContent({
 
   const combinedReportOptions = useMemo<ReportOptions | null>(
     () =>
-      isCombined && queryPlan.combined
-        ? {
-            agent: agentOption,
-            period: 'daily',
-            json: true,
-            since: queryPlan.combined.since,
-            until: queryPlan.combined.until,
-          }
+      isCombined
+        ? buildDashboardReportOptions(queryPlan.combined, agentOption, byAgentOption)
         : null,
-    [isCombined, queryPlan, agentOption]
+    [isCombined, queryPlan, agentOption, byAgentOption]
   );
 
   const summaryReportOptions = useMemo<ReportOptions | null>(
     () =>
       !isCombined
-        ? {
-            agent: agentOption,
-            period: 'daily',
-            json: true,
-            since: queryPlan.summary.since,
-            until: queryPlan.summary.until,
-          }
+        ? buildDashboardReportOptions(queryPlan.summary, agentOption, byAgentOption)
         : null,
-    [isCombined, queryPlan, agentOption]
+    [isCombined, queryPlan, agentOption, byAgentOption]
   );
 
   const historicalTrendReportOptions = useMemo<ReportOptions | null>(
-    () =>
-      !isCombined && queryPlan.historicalTrend
-        ? {
-            agent: agentOption,
-            period: 'daily',
-            json: true,
-            since: queryPlan.historicalTrend.since,
-            until: queryPlan.historicalTrend.until,
-          }
-        : null,
-    [isCombined, queryPlan, agentOption]
+    () => buildDashboardReportOptions(queryPlan.historicalTrend, agentOption, byAgentOption),
+    [queryPlan, agentOption, byAgentOption]
   );
 
   // All main/trend slots are always mounted; inactive slots get `null`
@@ -590,6 +574,11 @@ function DashboardContent({
     if (trendEntries.length === 0) return [];
     return aggregateEntries(trendEntries, granularity);
   }, [trendEntries, granularity]);
+
+  const agentRanking = useMemo(
+    () => buildAgentRanking(trendEntries, supportedAgents),
+    [trendEntries, supportedAgents]
+  );
 
   const hasTrendData = aggregated.length > 0;
   const chartEntries: DayEntry[] = aggregated;
@@ -1403,6 +1392,61 @@ function DashboardContent({
             </div>
           )}
         </div>
+
+        {/* Per-agent usage ranking over the effective trend range (all agents) */}
+        {agentRanking.complete && agentRanking.rows.length > 0 && (
+          <div className="card">
+            <div className="card-header">
+              <div className="card-title">{t('dashboard.agentRanking.title')}</div>
+              <div className="card-header-actions">
+                <span
+                  className="cache-timestamp"
+                  title={agentRanking.supportedAgents
+                    .map((agent) => getAgentLabel(agent, t('common.allAgents')))
+                    .join(', ')}
+                >
+                  {t('dashboard.agentRanking.meta', {
+                    active: agentRanking.activeCount,
+                    supported: agentRanking.supportedCount,
+                  })}
+                </span>
+                <span className="cache-timestamp">{rangeSummary}</span>
+              </div>
+            </div>
+            <div className="agent-ranking-wrap">
+              <table className="agent-ranking-table">
+                <thead>
+                  <tr>
+                    <th scope="col" className="agent-ranking-rank">
+                      {t('dashboard.agentRanking.rank')}
+                    </th>
+                    <th scope="col">{t('dashboard.agent')}</th>
+                    <th scope="col" className="numeric">
+                      {t('dashboard.metricOption.tokens')}
+                    </th>
+                    <th scope="col" className="numeric">
+                      {t('dashboard.metricOption.cost')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {agentRanking.rows.map((row, index) => (
+                    <tr key={row.agent}>
+                      <td className="agent-ranking-rank">{index + 1}</td>
+                      <td className="agent-ranking-name">
+                        {getAgentLabel(row.agent, t('common.allAgents'))}
+                      </td>
+                      <td className="numeric">{formatNumber(row.totalTokens)}</td>
+                      <td className="numeric">
+                        {typeof row.totalCost === 'number' ? formatCost(row.totalCost) : missing}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {/* Yearly activity heat map for the current agent (loaded on demand) */}
         <div className="card">

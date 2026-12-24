@@ -23,6 +23,7 @@ export interface ReportOptions {
   until?: string;
   project?: string;
   json?: boolean;
+  byAgent?: boolean;
 }
 
 /** Which optional flags a specific report command actually supports. */
@@ -31,6 +32,7 @@ export interface ReportOptionSupport {
   since: boolean;
   until: boolean;
   project: boolean;
+  byAgent: boolean;
   /** Long option names parsed from the command's OPTIONS help block. */
   flags: string[];
 }

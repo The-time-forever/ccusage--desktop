@@ -100,6 +100,7 @@ export function optionSupportFromFlags(flags: string[]): ReportOptionSupport {
     since: flags.includes('since'),
     until: flags.includes('until'),
     project: flags.includes('project'),
+    byAgent: flags.includes('by-agent'),
     flags
   };
 }

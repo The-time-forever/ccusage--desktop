@@ -5,6 +5,7 @@ import { LANGUAGE_OPTIONS, getLanguageLabel } from '@shared/i18n';
 import AgentSwitcher from '@renderer/components/AgentSwitcher';
 import SelectDropdown from '@renderer/components/SelectDropdown';
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
+import { clearSupportedAgentsCache } from '@renderer/hooks/use-supported-agents';
 import { isJsonReportResult } from '@renderer/utils/report-validation';
 import { computeSinceDate, extractDetectedAgents, parseReportJson } from '@renderer/utils/chart-helpers';
 import { clearAll } from '@renderer/utils/report-cache';
@@ -80,6 +81,7 @@ export default function Settings({ config, onConfigChange }: SettingsProps) {
           // previous binary so pages refetch with the new one.
           clearAll();
           clearReportCapabilityCache();
+          clearSupportedAgentsCache();
         }
         if (seq === applySeq.current) onConfigChange(saved);
       })

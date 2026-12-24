@@ -1,6 +1,7 @@
 import type {
   ReportJson,
   DayEntry,
+  AgentBreakdown,
   ModelBreakdown,
   SummaryEntry,
   BillingBlock,
@@ -79,6 +80,21 @@ export interface ReportTotals {
   cacheReadTokens?: number;
 }
 
+function cloneAgentBreakdown(agent: AgentBreakdown): AgentBreakdown {
+  const copy: AgentBreakdown = { ...agent };
+  if (Array.isArray(agent.modelBreakdowns)) {
+    copy.modelBreakdowns = agent.modelBreakdowns.map((mb) => ({ ...mb }));
+  }
+  if (Array.isArray(agent.modelsUsed)) copy.modelsUsed = [...agent.modelsUsed];
+  if (agent.models && typeof agent.models === 'object') {
+    copy.models = Object.fromEntries(
+      Object.entries(agent.models).map(([name, model]) => [name, { ...model }])
+    );
+  }
+  if (Array.isArray(agent.unpricedModels)) copy.unpricedModels = [...agent.unpricedModels];
+  return copy;
+}
+
 /**
  * Normalize a single DayEntry: fill in missing fields from alternate formats
  * (e.g. Codex uses `costUSD` instead of `totalCost`, nested `period` keys, etc.)
@@ -100,6 +116,12 @@ function normalizeEntry(entry: DayEntry): DayEntry {
     models,
     modelsUsed: entry.modelsUsed ? [...entry.modelsUsed] : [],
   };
+
+  if (Array.isArray(entry.agents)) {
+    normalized.agents = entry.agents.map(cloneAgentBreakdown);
+  } else {
+    delete normalized.agents;
+  }
 
   // Ensure totalCost is set — some adapters (Codex) use `costUSD` instead
   if (normalized.totalCost === undefined && typeof normalized.costUSD === 'number') {
