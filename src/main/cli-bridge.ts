@@ -12,10 +12,7 @@ import { isReportPeriod } from '../shared/constants';
 import { buildReportArgs } from '../shared/report-request';
 import { ReportCapabilityResolver } from './report-help';
 import { ReportInputError, isValidReportAgentName } from './report-input';
-import {
-  ReportRequestScheduler,
-  type ReportSchedulerStats
-} from './report-scheduler';
+import { ReportRequestScheduler } from './report-scheduler';
 
 /**
  * Kernel provenance, written by scripts/stage-kernel.mjs next to the binary.
@@ -36,20 +33,19 @@ export class CliBridge {
   private isDev: boolean;
   private readonly capabilityResolver: ReportCapabilityResolver;
   private readonly reportScheduler: ReportRequestScheduler;
-  private readonly capabilityRequests = new Map<string, Promise<ReportCapabilities>>();
+  /** Bumped on binary switches so scheduler keys never join pre-switch work. */
+  private binaryGeneration = 0;
 
   constructor() {
     this.isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
     this.binaryPath = this.resolveBinaryPath();
     this.reportScheduler = new ReportRequestScheduler();
     this.capabilityResolver = new ReportCapabilityResolver((args) =>
-      this.reportScheduler.run(JSON.stringify(args), () => this.execute(args))
+      this.reportScheduler.run(
+        `help:${this.binaryGeneration}:${JSON.stringify(args)}`,
+        () => this.execute(args)
+      )
     );
-  }
-
-  private clearCapabilityCaches(): void {
-    this.capabilityResolver.clearCapabilityCaches();
-    this.capabilityRequests.clear();
   }
 
   /**
@@ -107,14 +103,16 @@ export class CliBridge {
   public setCustomBinaryPath(customPath: string): void {
     if (fs.existsSync(customPath)) {
       this.binaryPath = customPath;
-      this.clearCapabilityCaches();
+      this.binaryGeneration += 1;
+      this.capabilityResolver.clearCapabilityCaches();
     }
   }
 
   /** Fall back to the staged/installed binary after clearing the override. */
   public clearCustomBinaryPath(): void {
     this.binaryPath = this.resolveBinaryPath();
-    this.clearCapabilityCaches();
+    this.binaryGeneration += 1;
+    this.capabilityResolver.clearCapabilityCaches();
   }
 
   public getBinaryPath(): string {
@@ -258,7 +256,7 @@ export class CliBridge {
     const args = buildReportArgs(options, capabilities);
     // Coalesce identical in-flight reports (e.g. rapid dashboard toggles) and
     // bound how many CLI processes run at once.
-    const key = JSON.stringify(args);
+    const key = `report:${this.binaryGeneration}:${JSON.stringify(args)}`;
     return this.reportScheduler.run(key, () => this.execute(args));
   }
 
@@ -280,29 +278,7 @@ export class CliBridge {
     agent?: string,
     period?: string
   ): Promise<ReportCapabilities> {
-    // Share concurrent discovery for the same query so cold duplicate calls do
-    // not each spawn the same `--help` processes. Settled entries are dropped
-    // so the resolver's own cache (or a binary-path change) stays authoritative.
-    const key = `${agent ?? ''}\u0000${period ?? ''}`;
-    const existing = this.capabilityRequests.get(key);
-    if (existing) {
-      return existing;
-    }
-
-    const request = this.capabilityResolver.getReportCapabilities(agent, period);
-    this.capabilityRequests.set(key, request);
-    const clear = (): void => {
-      if (this.capabilityRequests.get(key) === request) {
-        this.capabilityRequests.delete(key);
-      }
-    };
-    request.then(clear, clear);
-    return request;
-  }
-
-  /** Diagnostic snapshot for the report request scheduler. */
-  public getReportSchedulerStats(): ReportSchedulerStats {
-    return this.reportScheduler.getStats();
+    return this.capabilityResolver.getReportCapabilities(agent, period);
   }
 
   public async getHelp(): Promise<string> {

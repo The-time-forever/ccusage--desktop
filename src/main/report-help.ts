@@ -122,11 +122,14 @@ export class ReportCapabilityResolver {
     string,
     { options: ReportOptionSupport; resolved: boolean }
   >();
+  /** Bumped on cache clears so stale in-flight help calls cannot backfill caches. */
+  private epoch = 0;
 
   constructor(private readonly execute: ReportHelpExecutor) {}
 
   /** Drop all cached help-derived capabilities (e.g. after binary path change). */
   public clearCapabilityCaches(): void {
+    this.epoch += 1;
     this.supportedAgents = null;
     this.reportPeriodsCache.clear();
     this.reportOptionsCache.clear();
@@ -139,11 +142,14 @@ export class ReportCapabilityResolver {
   public async getSupportedAgents(): Promise<string[]> {
     if (this.supportedAgents) return this.supportedAgents;
 
+    const epoch = this.epoch;
     const result = await this.execute(['--help']);
     if (!result.success) return [];
 
     const agents = parseSupportedAgents(result.stdout);
-    this.supportedAgents = agents;
+    if (this.epoch === epoch) {
+      this.supportedAgents = agents;
+    }
     return agents;
   }
 
@@ -163,6 +169,9 @@ export class ReportCapabilityResolver {
       throw new ReportInputError('invalidPeriod', 'Invalid period parameter.');
     }
 
+    const epoch = this.epoch;
+    const isCurrent = (): boolean => this.epoch === epoch;
+
     if (agent) {
       const supported = await this.getSupportedAgents();
       const known =
@@ -175,7 +184,7 @@ export class ReportCapabilityResolver {
     }
 
     const agentKey = agent ?? '';
-    let periodInfo = this.reportPeriodsCache.get(agentKey);
+    let periodInfo = isCurrent() ? this.reportPeriodsCache.get(agentKey) : undefined;
     if (!periodInfo) {
       const help = await this.execute(agent ? [agent, '--help'] : ['--help']);
       const parsedPeriods = help.success ? parseReportPeriodsFromHelp(help.stdout) : [];
@@ -184,7 +193,9 @@ export class ReportCapabilityResolver {
       } else {
         periodInfo = { periods: [...FALLBACK_REPORT_PERIODS], resolved: false };
       }
-      this.reportPeriodsCache.set(agentKey, periodInfo);
+      if (isCurrent()) {
+        this.reportPeriodsCache.set(agentKey, periodInfo);
+      }
     }
 
     const defaultPeriod: ReportPeriod = periodInfo.periods.includes('daily')
@@ -195,7 +206,7 @@ export class ReportCapabilityResolver {
       period !== undefined && periodSupported ? period : defaultPeriod;
 
     const optionKey = `${agentKey}:${effectivePeriod}`;
-    let optionInfo = this.reportOptionsCache.get(optionKey);
+    let optionInfo = isCurrent() ? this.reportOptionsCache.get(optionKey) : undefined;
     if (!optionInfo) {
       const help = await this.execute(
         agent ? [agent, effectivePeriod, '--help'] : [effectivePeriod, '--help']
@@ -209,7 +220,9 @@ export class ReportCapabilityResolver {
           resolved: false
         };
       }
-      this.reportOptionsCache.set(optionKey, optionInfo);
+      if (isCurrent()) {
+        this.reportOptionsCache.set(optionKey, optionInfo);
+      }
     }
 
     return {

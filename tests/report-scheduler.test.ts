@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_MAX_CONCURRENT,
-  ReportRequestScheduler,
-  createReportScheduler,
+  ReportRequestScheduler
 } from '../src/main/report-scheduler';
 
 interface Deferred<T> {
@@ -28,7 +27,7 @@ function flush(): Promise<void> {
 describe('ReportRequestScheduler', () => {
   it('defaults to a bounded concurrency of at least two', () => {
     expect(DEFAULT_MAX_CONCURRENT).toBeGreaterThanOrEqual(2);
-    expect(createReportScheduler().getStats().maxConcurrent).toBe(DEFAULT_MAX_CONCURRENT);
+    expect(new ReportRequestScheduler().getStats().maxConcurrent).toBe(DEFAULT_MAX_CONCURRENT);
   });
 
   it('rejects invalid maxConcurrent values', () => {
