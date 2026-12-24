@@ -4,6 +4,7 @@ import {
   buildCalendarHeatMapData,
   formatNumber,
 } from '@renderer/utils/chart-helpers';
+import { buildHeatMapGrid, heatMapDateAt } from '@renderer/utils/heatmap-grid';
 import { useI18n } from '@renderer/i18n';
 import { getWeekdayLabels } from '@renderer/i18n/format';
 import { useChartTheme } from '@renderer/utils/chart-theme';
@@ -65,6 +66,13 @@ export default function HeatMapChart({
     for (const c of cells) m.set(`${c.col}|${c.row}`, c);
     return m;
   }, [cells]);
+
+  // Same window/column geometry as the cells, so zero-usage days inside the
+  // window can be hovered and selected too (padding cells stay inert).
+  const grid = useMemo(
+    () => buildHeatMapGrid(entries, fromDate, toDate),
+    [entries, fromDate, toDate]
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [availableWidth, setAvailableWidth] = useState(0);
@@ -129,15 +137,16 @@ export default function HeatMapChart({
         return;
       }
 
-      const cell = cellMap.get(`${col}|${row}`);
-      if (!cell) {
+      const date = heatMapDateAt(grid, col, row);
+      if (!date) {
         setTooltip(null);
         return;
       }
 
-      setTooltip({ x, y, date: cell.date, value: cell.value });
+      const cell = cellMap.get(`${col}|${row}`);
+      setTooltip({ x, y, date, value: cell?.value ?? 0 });
     },
-    [cellMap, startCol, visibleCols]
+    [cellMap, grid, startCol, visibleCols]
   );
 
   const handleMouseLeave = useCallback(() => setTooltip(null), []);
@@ -219,10 +228,16 @@ export default function HeatMapChart({
                 const col = startCol + offset;
                 const cell = cellMap.get(`${col}|${row}`);
                 const val = cell?.value ?? 0;
+                const date = heatMapDateAt(grid, col, row);
                 const x = offset * COL_WIDTH;
                 const y = MONTH_LABEL_HEIGHT + TOP_PADDING + row * COL_WIDTH;
                 const fill = colorFor(val, maxValue, chartTheme.heatmapColors);
-                const clickable = Boolean(cell && onSelectDate);
+                // Every in-window date (including confirmed zero-usage days)
+                // is selectable; padding outside the window stays inert.
+                const clickable = Boolean(date && onSelectDate);
+                // Non-zero cells keep their existing keyboard/ARIA behavior;
+                // zero-usage days are mouse-clickable without adding tab stops.
+                const keyboardClickable = Boolean(cell && onSelectDate);
 
                 return (
                   <g key={`cell-${col}-${row}`}>
@@ -236,17 +251,21 @@ export default function HeatMapChart({
                       fill={fill}
                       stroke={chartTheme.elevatedBackground}
                       strokeWidth={1}
-                      role={clickable ? 'button' : undefined}
-                      tabIndex={clickable ? 0 : undefined}
+                      role={keyboardClickable ? 'button' : undefined}
+                      tabIndex={keyboardClickable ? 0 : undefined}
                       aria-label={
-                        clickable && cell
+                        keyboardClickable && cell
                           ? `${cell.date}: ${formatNumber(cell.value)} ${t('chart.tokensUnit')}`
                           : undefined
                       }
                       style={clickable ? { cursor: 'pointer' } : undefined}
-                      onClick={clickable ? () => cell && onSelectDate?.(cell.date) : undefined}
+                      onClick={
+                        clickable && date
+                          ? () => onSelectDate?.(date)
+                          : undefined
+                      }
                       onKeyDown={
-                        clickable
+                        keyboardClickable
                           ? (event) => {
                               if (event.key === 'Enter' || event.key === ' ') {
                                 event.preventDefault();

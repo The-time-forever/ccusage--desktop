@@ -140,38 +140,19 @@ function hasBlockValue(
 
 function buildEntryIdentifierColumn(
   period: ReportPeriod,
-  entries: DayEntry[],
   t: Translator
 ): ReportTableColumn {
   const missing = t('common.notAvailable');
   if (period === 'session') {
-    const hasSessionId = entries.some(
-      (entry) => typeof entry.sessionId === 'string' && entry.sessionId.length > 0
-    );
-    if (hasSessionId) {
-      return makeColumn(
-        {
-          key: 'session',
-          label: t('reports.column.sessionId'),
-          align: 'left',
-          kind: 'string',
-          raw: (row) =>
-            row.kind === 'entry'
-              ? (row.entry.sessionId ?? row.entry.period ?? row.entry.date)
-              : undefined,
-        },
-        missing
-      );
-    }
     return makeColumn(
       {
         key: 'session',
-        label: t('reports.column.period'),
+        label: t('reports.column.sessionId'),
         align: 'left',
         kind: 'string',
         raw: (row) =>
           row.kind === 'entry'
-            ? (row.entry.period ?? row.entry.sessionId ?? row.entry.date)
+            ? (row.entry.sessionId ?? row.entry.period ?? row.entry.date)
             : undefined,
       },
       missing
@@ -229,7 +210,7 @@ function buildEntryColumns(
   t: Translator
 ): ReportTableColumn[] {
   const missing = t('common.notAvailable');
-  const columns: ReportTableColumn[] = [buildEntryIdentifierColumn(period, entries, t)];
+  const columns: ReportTableColumn[] = [buildEntryIdentifierColumn(period, t)];
 
   if (hasEntryValue(entries, (entry) => entry.agent)) {
     columns.push(
