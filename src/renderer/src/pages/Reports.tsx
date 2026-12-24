@@ -421,7 +421,7 @@ export default function Reports(_props: ReportsProps) {
     const agentLabel = request.options.agent ?? 'all-agents';
     await saveTextFile({
       defaultPath: `ccusage-${agentLabel}-${request.effectivePeriod}-${Date.now()}.${ext}`,
-      filterName: ext.toUpperCase(),
+      filterName: jsonOutput ? t('reports.format.json') : t('reports.format.txt'),
       extensions: [ext],
       content,
       errorMessage: t('reports.exportFailed'),
@@ -434,7 +434,7 @@ export default function Reports(_props: ReportsProps) {
     const agentLabel = request.options.agent ?? 'all-agents';
     await saveTextFile({
       defaultPath: `ccusage-${agentLabel}-${request.effectivePeriod}-${Date.now()}.csv`,
-      filterName: 'CSV',
+      filterName: t('reports.format.csv'),
       extensions: ['csv'],
       content,
       errorMessage: t('reports.csvExportFailed'),

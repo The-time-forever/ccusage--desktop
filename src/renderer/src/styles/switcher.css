@@ -29,9 +29,6 @@
 .sw-trigger svg:last-child { margin-left: auto; color: var(--text-secondary); }
 .switcher img, .sw-letter, .sw-row > svg { width: 17px; height: 17px; flex: none; }
 [data-theme=dark] .switcher img.mono { filter: invert(1); }
-@media (prefers-color-scheme: dark) {
-  [data-theme=system] .switcher img.mono { filter: invert(1); }
-}
 .sw-letter {
   display: grid;
   place-items: center;

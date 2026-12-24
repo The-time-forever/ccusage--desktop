@@ -10,6 +10,7 @@ import About from './pages/About';
 import { AppConfig } from '@shared/types';
 import { DEFAULT_CONFIG } from '@shared/constants';
 import { I18nProvider } from './i18n';
+import { resolveTheme } from './utils/theme';
 
 export default function App() {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
@@ -50,9 +51,18 @@ export default function App() {
   }, [navigate]);
 
   useEffect(() => {
-    if (config.theme) {
-      document.documentElement.setAttribute('data-theme', config.theme);
-    }
+    if (!config.theme) return;
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = () => {
+      document.documentElement.setAttribute(
+        'data-theme',
+        resolveTheme(config.theme, mediaQuery.matches)
+      );
+    };
+    applyTheme();
+    if (config.theme !== 'system') return;
+    mediaQuery.addEventListener('change', applyTheme);
+    return () => mediaQuery.removeEventListener('change', applyTheme);
   }, [config.theme]);
 
   if (!isInitialized) {
