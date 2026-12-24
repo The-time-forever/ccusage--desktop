@@ -16,6 +16,10 @@
  *   already in flight). Automatic resume/focus refresh only applies to loaded
  *   queries containing today whose result is past its freshness TTL.
  * - With `autoFetch=false` nothing is requested until `refresh()` is called.
+ * - Passing `options=null` disables the query completely: it never hydrates
+ *   from cache, never invokes the CLI (including resume/focus refreshes), and
+ *   returns an empty idle state. This lets callers mount a fixed set of hooks
+ *   without conditionally calling hooks across modes.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CliExecutionResult, ReportOptions } from '@shared/types';
@@ -61,19 +65,32 @@ export interface UseCachedReportResult {
   refresh: () => Promise<void>;
 }
 
+const DISABLED_QUERY_KEY = '\u0000disabled-query';
+
+function createDisabledQueryState(): ReportQueryState {
+  return {
+    key: DISABLED_QUERY_KEY,
+    result: null,
+    error: null,
+    lastUpdated: null,
+    loading: false,
+  };
+}
+
 export function useCachedReport(
-  options: ReportOptions,
+  options: ReportOptions | null,
   autoFetch = true,
   validate?: ReportValidator
 ): UseCachedReportResult {
   const { language } = useI18n();
-  const key = cacheKey(options);
+  const enabled = options !== null;
+  const key = enabled ? cacheKey(options) : DISABLED_QUERY_KEY;
 
   const [state, setState] = useState<ReportQueryState>(() =>
-    createInitialQueryState(key, autoFetch)
+    enabled ? createInitialQueryState(key, autoFetch) : createDisabledQueryState()
   );
   // Render-time isolation: never expose a previous key's data under this key.
-  const view = selectQueryState(state, key, autoFetch);
+  const view = enabled ? selectQueryState(state, key, autoFetch) : createDisabledQueryState();
 
   // Current key for async response guards.
   const activeKeyRef = useRef(key);
@@ -94,6 +111,8 @@ export function useCachedReport(
   const inflightRef = useRef(new Map<string, Promise<void>>());
 
   const refresh = useCallback((): Promise<void> => {
+    const requestOptions = options;
+    if (!requestOptions) return Promise.resolve();
     const requestKey = key;
     const existing = inflightRef.current.get(requestKey);
     if (existing) return existing;
@@ -106,14 +125,14 @@ export function useCachedReport(
       let failure: ReportFailure | null = null;
 
       try {
-        const execResult = await window.electronAPI.cli.generateReport(options);
+        const execResult = await window.electronAPI.cli.generateReport(requestOptions);
         const normalized = normalizeExecutionResult(execResult, validate);
         if (normalized.ok) {
           const timestamp = Date.now();
           setCached(requestKey, {
             result: normalized.result,
             timestamp,
-            options,
+            options: requestOptions,
           });
           success = { result: normalized.result, timestamp };
         } else {
@@ -161,17 +180,26 @@ export function useCachedReport(
   // Key transition: commit the new key's initial state (render already used
   // `view`) and auto-fetch only when enabled and no fresh cache exists.
   useEffect(() => {
+    if (!options) {
+      setState((previous) =>
+        previous.key === DISABLED_QUERY_KEY ? previous : createDisabledQueryState()
+      );
+      return;
+    }
     const initial = createInitialQueryState(key, autoFetch);
     setState((previous) => (previous.key === key ? previous : initial));
     if (autoFetch && initial.result === null) {
       void refresh();
     }
     // Intentionally keyed only on the cache key: a new request is triggered
-    // by a key change, not by every render.
+    // by a key change, not by every render. `options`/`refresh` match the
+    // render that produced this key.
   }, [key]);
 
   // Resume/focus freshness for loaded queries that include today.
   useEffect(() => {
+    const enabledOptions = options;
+    if (!enabledOptions) return;
     const maybeRefresh = () => {
       const current = latestRef.current;
       if (!mountedRef.current || current.key !== key) return;
@@ -180,10 +208,10 @@ export function useCachedReport(
       const today = getTodayLocalDate();
       // A success that just landed may not have re-rendered `latestRef` yet.
       const cached = getCached(key);
-      if (cached && !shouldRefreshOnResume(options, cached.timestamp, today)) {
+      if (cached && !shouldRefreshOnResume(enabledOptions, cached.timestamp, today)) {
         return;
       }
-      if (!shouldRefreshOnResume(options, current.state.lastUpdated, today)) {
+      if (!shouldRefreshOnResume(enabledOptions, current.state.lastUpdated, today)) {
         return;
       }
       void refresh();
@@ -214,7 +242,7 @@ export function useCachedReport(
     loading: view.loading,
     lastUpdated: view.lastUpdated,
     lastUpdatedLabel: view.lastUpdated ? relativeTime(view.lastUpdated, language) : '',
-    fromCache: !!view.result && !view.loading && hasCached(key),
+    fromCache: enabled && !!view.result && !view.loading && hasCached(key),
     refresh,
   };
 }
