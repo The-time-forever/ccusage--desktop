@@ -97,8 +97,8 @@ export function isReportStale(
 }
 
 /**
- * Resume/focus auto-refresh decision: only queries that include today and
- * already have a loaded successful result that is past its freshness TTL.
+ * Resume auto-refresh decision: only queries that include today and already
+ * have a loaded successful result that is past its freshness TTL.
  * Never-loaded queries (e.g. the on-demand heat map) stay idle.
  */
 export function shouldRefreshOnResume(
