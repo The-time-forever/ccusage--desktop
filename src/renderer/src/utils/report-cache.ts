@@ -16,6 +16,13 @@
  * - Historical queries (until < today) stay fresh longer (HISTORICAL_CACHE_TTL_MS,
  *   30 minutes) because completed days no longer change.
  * - Expired entries are deleted lazily whenever they are read.
+ *
+ * Memory bounds (LRU):
+ * - At most CACHE_MAX_ENTRIES entries and CACHE_MAX_BYTES estimated payload
+ *   bytes are retained. Reads refresh recency; inserts evict the oldest
+ *   entries until both limits hold.
+ * - A single result larger than CACHE_MAX_BYTES is never stored, so one huge
+ *   report cannot defeat the byte cap.
  */
 import type { CliExecutionResult, ReportOptions, Language } from '@shared/types';
 import { getTodayLocalDate, isValidIsoDate } from './date-range';
@@ -30,8 +37,82 @@ export interface CacheEntry {
 export const TODAY_CACHE_TTL_MS = 60_000;
 /** Freshness window for queries that end before today's local date. */
 export const HISTORICAL_CACHE_TTL_MS = 30 * 60_000;
+/** Maximum number of cached report results kept in memory. */
+export const CACHE_MAX_ENTRIES = 60;
+/** Maximum estimated payload bytes kept across all cached results (16 MiB). */
+export const CACHE_MAX_BYTES = 16 * 1024 * 1024;
 
-const store = new Map<string, CacheEntry>();
+const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+function utf8ByteLength(value: string | undefined | null): number {
+  if (!value) return 0;
+  if (textEncoder) return textEncoder.encode(value).length;
+  // Fallback for runtimes without TextEncoder. Mirrors UTF-8 byte counts,
+  // including surrogate pairs (lone surrogates encode as U+FFFD, 3 bytes).
+  let bytes = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/**
+ * Estimate the payload bytes charged to the cache for one entry.
+ *
+ * Caliber: counts only the result's two main string payloads (`stdout` +
+ * `stderr`) as UTF-8 bytes. Map keys, options, numbers and JS object/string
+ * overhead are excluded; this is a stable proxy for bounding large CLI JSON
+ * outputs, not an exact heap measurement.
+ */
+export function estimateEntryBytes(entry: Pick<CacheEntry, 'result'>): number {
+  return utf8ByteLength(entry.result.stdout) + utf8ByteLength(entry.result.stderr);
+}
+
+interface StoredEntry {
+  entry: CacheEntry;
+  bytes: number;
+}
+
+export interface CacheStats {
+  entries: number;
+  totalBytes: number;
+}
+
+// Map iteration order is insertion order. Fresh reads delete and re-insert the
+// key at the end, so the first key is always the least recently used.
+const store = new Map<string, StoredEntry>();
+let totalBytes = 0;
+
+function deleteStored(key: string): boolean {
+  const stored = store.get(key);
+  if (!stored) return false;
+  store.delete(key);
+  totalBytes = Math.max(0, totalBytes - stored.bytes);
+  return true;
+}
+
+function evictOverflow(): void {
+  while (store.size > CACHE_MAX_ENTRIES || totalBytes > CACHE_MAX_BYTES) {
+    const oldest = store.keys().next();
+    if (oldest.done) break;
+    deleteStored(oldest.value);
+  }
+}
 
 /** Build a stable cache key from the report options. */
 export function cacheKey(options: ReportOptions): string {
@@ -119,19 +200,28 @@ export function getCached(
   today: string = getTodayLocalDate(),
   now: number = Date.now()
 ): CacheEntry | undefined {
-  const entry = store.get(key);
-  if (!entry) return undefined;
-  if (!isEntryFresh(entry, today, now)) {
-    store.delete(key);
+  const stored = store.get(key);
+  if (!stored) return undefined;
+  if (!isEntryFresh(stored.entry, today, now)) {
+    deleteStored(key);
     return undefined;
   }
-  return entry;
+  // Move to the most-recently-used end of the Map.
+  store.delete(key);
+  store.set(key, stored);
+  return stored.entry;
 }
 
 /** Store a successful result. Failed results are rejected defensively. */
 export function setCached(key: string, entry: CacheEntry): void {
   if (!entry || !isSuccessResult(entry.result)) return;
-  store.set(key, entry);
+  const bytes = estimateEntryBytes(entry);
+  // Overwriting an existing key adjusts byte accounting before re-inserting.
+  deleteStored(key);
+  if (bytes > CACHE_MAX_BYTES) return;
+  store.set(key, { entry, bytes });
+  totalBytes += bytes;
+  evictOverflow();
 }
 
 export function hasCached(
@@ -143,12 +233,18 @@ export function hasCached(
 }
 
 export function clearCached(key: string): boolean {
-  return store.delete(key);
+  return deleteStored(key);
 }
 
 /** Drop every cached entry. Useful after a binary path change. */
 export function clearAll(): void {
   store.clear();
+  totalBytes = 0;
+}
+
+/** Current bounded-cache occupancy for diagnostics and tests. */
+export function getCacheStats(): CacheStats {
+  return { entries: store.size, totalBytes };
 }
 
 /** Localized relative time, e.g. "3 min ago" / "3分钟前". */
