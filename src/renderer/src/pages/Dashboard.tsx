@@ -1554,31 +1554,6 @@ function DashboardContent({
             />
           )}
         </div>
-
-        {/* Quick actions */}
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">{t('dashboard.quickActions')}</div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-            <button type="button" className="btn btn-secondary" onClick={openFullReport}>
-              {t('dashboard.generateReport')}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => navigate('/agents')}>
-              {t('dashboard.manageAgents')}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => navigate('/settings')}>
-              {t('dashboard.configureApp')}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => window.electronAPI.app.openExternal('https://ccusage.com/guide/getting-started')}
-            >
-              {t('common.documentation')}
-            </button>
-          </div>
-        </div>
       </div>
 
       {selectedDayDetail && (

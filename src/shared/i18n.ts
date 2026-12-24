@@ -12,7 +12,6 @@ export const en = {
 
   'common.updated': 'Updated {time}',
   'common.refresh': 'Refresh',
-  'common.documentation': 'Documentation',
   'common.allAgents': 'All Agents',
   'switch.find': 'Search agents…',
   'switch.recent': 'Recent',
@@ -157,10 +156,6 @@ export const en = {
   'dashboard.heatmap.noDataTitle': 'No heat map data',
   'dashboard.heatmap.noDataBody':
     'No usage data found in the last 12 months for the selected agent.',
-  'dashboard.quickActions': 'Quick Actions',
-  'dashboard.generateReport': 'Generate Report',
-  'dashboard.manageAgents': 'Manage Agents',
-  'dashboard.configureApp': 'Configure App',
   'dashboard.agentRanking.title': 'Agents',
   'dashboard.agentRanking.meta': '{active} active · {supported} supported',
   'dashboard.agentRanking.rank': '#',
@@ -438,7 +433,6 @@ export const zhCN: Record<TranslationKey, string> = {
 
   'common.updated': '{time}更新',
   'common.refresh': '刷新',
-  'common.documentation': '文档',
   'common.allAgents': '全部代理',
   'switch.find': '搜索代理…',
   'switch.recent': '最近使用',
@@ -579,10 +573,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'dashboard.heatmap.loadBody': '加载所选代理最近 12 个月的使用数据。',
   'dashboard.heatmap.noDataTitle': '暂无热力图数据',
   'dashboard.heatmap.noDataBody': '所选代理在最近 12 个月内没有使用数据。',
-  'dashboard.quickActions': '快捷操作',
-  'dashboard.generateReport': '生成报告',
-  'dashboard.manageAgents': '管理代理',
-  'dashboard.configureApp': '配置应用',
   'dashboard.agentRanking.title': '代理',
   'dashboard.agentRanking.meta': '{active} 个有记录 · {supported} 个支持',
   'dashboard.agentRanking.rank': '#',
