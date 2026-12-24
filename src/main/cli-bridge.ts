@@ -10,11 +10,8 @@ import {
 } from '../shared/types';
 import { isReportPeriod } from '../shared/constants';
 import { buildReportArgs } from '../shared/report-request';
-import {
-  ReportCapabilityResolver,
-  ReportInputError,
-  isValidReportAgentName
-} from './report-help';
+import { ReportCapabilityResolver } from './report-help';
+import { ReportInputError, isValidReportAgentName } from './report-input';
 
 /**
  * Kernel provenance, written by scripts/stage-kernel.mjs next to the binary.

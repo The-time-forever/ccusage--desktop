@@ -39,6 +39,7 @@ import { describeReportFailure } from '@renderer/utils/report-errors';
 import {
   collectPartialInputWarnings,
   mergeMissingPricingSummaries,
+  missingPricingFromParsed,
   summarizeEntryMissingPricing,
 } from '@renderer/utils/report-warnings';
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
@@ -55,7 +56,7 @@ import { useI18n } from '@renderer/i18n';
  * Copy a string to the clipboard.
  *
  * In the Electron renderer (sandbox + contextIsolation) `navigator.clipboard`
- * may be unavailable if the window is not focused or on older versions, so we
+ * can be unavailable if the window is not focused or on older versions, so we
  * fall back to the legacy `document.execCommand('copy')` path that works
  * reliably in file:// contexts.
  */
@@ -82,6 +83,37 @@ async function copyToClipboard(text: string): Promise<boolean> {
     return ok;
   } catch {
     return false;
+  }
+}
+
+interface SaveTextFileOptions {
+  defaultPath: string;
+  filterName: string;
+  extensions: string[];
+  content: string;
+  errorMessage: string;
+}
+
+async function saveTextFile({
+  defaultPath,
+  filterName,
+  extensions,
+  content,
+  errorMessage,
+}: SaveTextFileOptions): Promise<void> {
+  try {
+    const dialogResult = await window.electronAPI.app.chooseSavePath({
+      defaultPath,
+      filters: [{ name: filterName, extensions }],
+    });
+    if (!dialogResult.canceled && dialogResult.filePath) {
+      const saved = await window.electronAPI.app.saveFile(dialogResult.filePath, content);
+      if (!saved) {
+        alert(errorMessage);
+      }
+    }
+  } catch {
+    alert(errorMessage);
   }
 }
 
@@ -302,10 +334,7 @@ export default function Reports(_props: ReportsProps) {
   const missingPricing = useMemo(() => {
     if (!parsed) return { hasMissingPricing: false, unpricedModels: [] };
     return mergeMissingPricingSummaries(
-      {
-        hasMissingPricing: parsed.hasMissingPricing,
-        unpricedModels: parsed.unpricedModels,
-      },
+      missingPricingFromParsed(parsed),
       summarizeEntryMissingPricing(periodEntries)
     );
   }, [parsed, periodEntries]);
@@ -390,40 +419,26 @@ export default function Reports(_props: ReportsProps) {
       : `${request.command}\n\n${displayResult.stdout}\n\n${displayResult.stderr}`;
     const ext = jsonOutput ? 'json' : 'txt';
     const agentLabel = request.options.agent ?? 'all-agents';
-    try {
-      const dialogResult = await window.electronAPI.app.chooseSavePath({
-        defaultPath: `ccusage-${agentLabel}-${request.effectivePeriod}-${Date.now()}.${ext}`,
-        filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
-      });
-      if (!dialogResult.canceled && dialogResult.filePath) {
-        const saved = await window.electronAPI.app.saveFile(dialogResult.filePath, content);
-        if (!saved) {
-          alert(t('reports.exportFailed'));
-        }
-      }
-    } catch {
-      alert(t('reports.exportFailed'));
-    }
+    await saveTextFile({
+      defaultPath: `ccusage-${agentLabel}-${request.effectivePeriod}-${Date.now()}.${ext}`,
+      filterName: ext.toUpperCase(),
+      extensions: [ext],
+      content,
+      errorMessage: t('reports.exportFailed'),
+    });
   };
 
   const exportCsv = async () => {
     if (!table || sortedRows.length === 0 || !request) return;
     const content = buildReportCsv(table.columns, sortedRows);
     const agentLabel = request.options.agent ?? 'all-agents';
-    try {
-      const dialogResult = await window.electronAPI.app.chooseSavePath({
-        defaultPath: `ccusage-${agentLabel}-${request.effectivePeriod}-${Date.now()}.csv`,
-        filters: [{ name: 'CSV', extensions: ['csv'] }],
-      });
-      if (!dialogResult.canceled && dialogResult.filePath) {
-        const saved = await window.electronAPI.app.saveFile(dialogResult.filePath, content);
-        if (!saved) {
-          alert(t('reports.csvExportFailed'));
-        }
-      }
-    } catch {
-      alert(t('reports.csvExportFailed'));
-    }
+    await saveTextFile({
+      defaultPath: `ccusage-${agentLabel}-${request.effectivePeriod}-${Date.now()}.csv`,
+      filterName: 'CSV',
+      extensions: ['csv'],
+      content,
+      errorMessage: t('reports.csvExportFailed'),
+    });
   };
 
   const chartSupportsPeriod =
@@ -574,9 +589,6 @@ export default function Reports(_props: ReportsProps) {
           {capabilitiesStatus === 'pending' && (
             <p className="form-help" role="status">{t('reports.capabilitiesLoading')}</p>
           )}
-          {capabilitiesStatus === 'fallback' && (
-            <p className="form-help">{t('reports.capabilitiesFallbackHint')}</p>
-          )}
 
           <div style={{ display: 'flex', gap: '10px', marginTop: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button
@@ -702,7 +714,7 @@ export default function Reports(_props: ReportsProps) {
 
             {showSummary && totals && (
               <div className="stats-grid" style={{ marginBottom: '16px' }}>
-                <div className="stat-card" title={t('reports.estimatedCostHint')}>
+                <div className="stat-card">
                   <div className="stat-label">{t('reports.estimatedCost')}</div>
                   <div className="stat-value">{formatMaybeNumber(totals.totalCost, formatCost)}</div>
                   {missingPricing.hasMissingPricing && (

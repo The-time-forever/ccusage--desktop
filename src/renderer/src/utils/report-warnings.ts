@@ -187,6 +187,27 @@ export function mergeMissingPricingSummaries(
   };
 }
 
+/** Structural subset of a parsed report used for the CLI-level pricing fields. */
+export interface ParsedMissingPricing {
+  hasMissingPricing: boolean;
+  unpricedModels: readonly string[];
+}
+
+/** Extract the pricing summary carried directly by a parsed report. */
+export function missingPricingFromParsed(
+  parsed: ParsedMissingPricing | null | undefined
+): MissingPricingSummary {
+  if (!parsed) return { hasMissingPricing: false, unpricedModels: [] };
+  const names = new Set<string>();
+  for (const name of parsed.unpricedModels) {
+    if (isNonEmptyString(name)) names.add(name);
+  }
+  return {
+    hasMissingPricing: parsed.hasMissingPricing || names.size > 0,
+    unpricedModels: [...names].sort(),
+  };
+}
+
 /**
  * Extract raw stderr diagnostics from successful CLI results. Failed results
  * are handled by the error state instead and intentionally return no warning.

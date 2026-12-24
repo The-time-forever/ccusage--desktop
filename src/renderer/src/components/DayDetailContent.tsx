@@ -1,14 +1,12 @@
 import { useI18n } from '@renderer/i18n';
 import { formatCost, formatNumber } from '@renderer/utils/chart-helpers';
 import {
-  formatCacheHitRate,
   formatExactCost,
   formatFieldValue,
   type DayDetail,
 } from '@renderer/utils/day-detail';
 import { describeModelTokenCoverage } from '@renderer/utils/model-usage';
-import DetailMetric from './DetailMetric';
-import ReportWarningState from './ReportWarningState';
+import { DetailSummary } from './DetailSummary';
 
 interface DayDetailContentProps {
   detail: DayDetail;
@@ -18,12 +16,6 @@ interface DayDetailContentProps {
 export default function DayDetailContent({ detail }: DayDetailContentProps) {
   const { t } = useI18n();
   const missing = t('common.notAvailable');
-  const cacheHitHint =
-    detail.cacheHitRate.status === 'missingFields'
-      ? t('dashboard.breakdown.cacheHitMissing')
-      : detail.cacheHitRate.status === 'noPromptTokens'
-        ? t('dashboard.breakdown.cacheHitNoPrompt')
-        : undefined;
   const coverageNotice =
     detail.hasRecord && detail.models.length > 0
       ? describeModelTokenCoverage(detail.modelTokenCoverage, t)
@@ -31,53 +23,17 @@ export default function DayDetailContent({ detail }: DayDetailContentProps) {
 
   return (
     <>
-      <div className="detail-summary-grid">
-        <DetailMetric
-          label={t('dashboard.metric.totalTokens')}
-          value={formatFieldValue(detail.totalTokens, formatNumber, missing)}
-          valueTitle={
-            detail.totalTokens.present ? formatNumber(detail.totalTokens.value) : undefined
-          }
-        />
-        <DetailMetric
-          label={t('dashboard.metric.estimatedCost')}
-          value={formatFieldValue(detail.cost, formatCost, missing)}
-          valueTitle={detail.cost.present ? formatExactCost(detail.cost.value) : undefined}
-        />
-        <DetailMetric
-          label={t('dashboard.metric.input')}
-          value={formatFieldValue(detail.inputTokens, formatNumber, missing)}
-        />
-        <DetailMetric
-          label={t('dashboard.metric.output')}
-          value={formatFieldValue(detail.outputTokens, formatNumber, missing)}
-        />
-        <DetailMetric
-          label={t('dashboard.metric.cacheRead')}
-          value={formatFieldValue(detail.cacheReadTokens, formatNumber, missing)}
-        />
-        <DetailMetric
-          label={t('dashboard.metric.cacheWrite')}
-          value={formatFieldValue(detail.cacheCreationTokens, formatNumber, missing)}
-        />
-        <DetailMetric
-          label={t('dashboard.metric.cacheHitRate')}
-          value={formatCacheHitRate(detail.cacheHitRate, missing)}
-          hint={cacheHitHint}
-        />
-      </div>
-
-      <p className="breakdown-formula">{t('dashboard.breakdown.cacheHitFormula')}</p>
-
-      {detail.hasMissingPricing && (
-        <div className="report-warning-stack">
-          <ReportWarningState
-            title={t('reportWarning.pricing.title')}
-            detail={t('reportWarning.pricing.detail')}
-            models={detail.unpricedModels}
-          />
-        </div>
-      )}
+      <DetailSummary
+        totalTokens={detail.totalTokens}
+        cost={detail.cost}
+        inputTokens={detail.inputTokens}
+        outputTokens={detail.outputTokens}
+        cacheReadTokens={detail.cacheReadTokens}
+        cacheCreationTokens={detail.cacheCreationTokens}
+        cacheHitRate={detail.cacheHitRate}
+        hasMissingPricing={detail.hasMissingPricing}
+        unpricedModels={detail.unpricedModels}
+      />
 
       <h3 className="detail-section-title">{t('dashboard.dayDetail.models')}</h3>
       {coverageNotice && (

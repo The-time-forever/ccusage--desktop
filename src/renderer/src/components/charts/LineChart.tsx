@@ -6,6 +6,7 @@ import {
   buildLineChartOption,
   type LineChartMetric,
 } from '@renderer/utils/line-chart-option';
+import { useChartTheme } from '@renderer/utils/chart-theme';
 import { useI18n } from '@renderer/i18n';
 
 interface LineChartProps {
@@ -34,6 +35,7 @@ export default function LineChart({
   onSelectDate,
 }: LineChartProps) {
   const { t } = useI18n();
+  const chartTheme = useChartTheme();
   const onEvents = useMemo(() => {
     if (!onSelectDate) return undefined;
     return {
@@ -55,13 +57,15 @@ export default function LineChart({
         metric,
         today,
         t,
+        theme: chartTheme,
       }),
-    [entries, fromDate, toDate, granularity, metric, today, t]
+    [entries, fromDate, toDate, granularity, metric, today, t, chartTheme]
   );
 
   return (
     <ReactECharts
       option={option}
+      notMerge
       onEvents={onEvents}
       style={{ height, width: '100%' }}
       opts={{ renderer: 'canvas' }}

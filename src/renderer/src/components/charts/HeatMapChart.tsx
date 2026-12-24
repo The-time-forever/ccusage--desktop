@@ -6,6 +6,7 @@ import {
 } from '@renderer/utils/chart-helpers';
 import { useI18n } from '@renderer/i18n';
 import { getWeekdayLabels } from '@renderer/i18n/format';
+import { useChartTheme } from '@renderer/utils/chart-theme';
 
 interface HeatMapChartProps {
   entries: DayEntry[];
@@ -18,25 +19,15 @@ interface HeatMapChartProps {
   onSelectDate?: (date: string) => void;
 }
 
-// Terracotta gradient stops (low → high)
-const COLOR_STOPS = [
-  '#EFEEE8', // 0 — empty / very low
-  '#F0DDD2',
-  '#E8C5B0',
-  '#DDA887',
-  '#D97757', // high
-  '#B85A3D', // max
-];
-
-function colorFor(value: number, max: number): string {
-  if (value <= 0 || max <= 0) return COLOR_STOPS[0];
+function colorFor(value: number, max: number, stops: readonly string[]): string {
+  if (value <= 0 || max <= 0) return stops[0];
   const ratio = value / max;
   // quartile-style mapping
-  if (ratio <= 0.2) return COLOR_STOPS[1];
-  if (ratio <= 0.4) return COLOR_STOPS[2];
-  if (ratio <= 0.6) return COLOR_STOPS[3];
-  if (ratio <= 0.8) return COLOR_STOPS[4];
-  return COLOR_STOPS[5];
+  if (ratio <= 0.2) return stops[1];
+  if (ratio <= 0.4) return stops[2];
+  if (ratio <= 0.6) return stops[3];
+  if (ratio <= 0.8) return stops[4];
+  return stops[5];
 }
 
 // 16px cells + 3px gap give a readable GitHub-style grid. The number of
@@ -58,6 +49,7 @@ export default function HeatMapChart({
   onSelectDate,
 }: HeatMapChartProps) {
   const { language, t } = useI18n();
+  const chartTheme = useChartTheme();
   const dayLabels = useMemo(() => getWeekdayLabels(language), [language]);
   const { cells, weekLabels, maxValue } = useMemo(
     () => buildCalendarHeatMapData(entries, { startDate: fromDate, endDate: toDate, language }),
@@ -158,7 +150,7 @@ export default function HeatMapChart({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: 'var(--text-muted)',
+          color: chartTheme.axisText,
           fontSize: 13,
         }}
       >
@@ -186,7 +178,7 @@ export default function HeatMapChart({
               x={DAY_LABEL_WIDTH - 6}
               y={MONTH_LABEL_HEIGHT + TOP_PADDING + row * COL_WIDTH + CELL_SIZE - 2}
               fontSize={9}
-              fill="var(--text-muted)"
+              fill={chartTheme.axisText}
               textAnchor="end"
             >
               {dayLabels[row]}
@@ -214,7 +206,7 @@ export default function HeatMapChart({
                   x={x}
                   y={MONTH_LABEL_HEIGHT - 2}
                   fontSize={10}
-                  fill="var(--text-muted)"
+                  fill={chartTheme.axisText}
                 >
                   {label}
                 </text>
@@ -229,7 +221,7 @@ export default function HeatMapChart({
                 const val = cell?.value ?? 0;
                 const x = offset * COL_WIDTH;
                 const y = MONTH_LABEL_HEIGHT + TOP_PADDING + row * COL_WIDTH;
-                const fill = val > 0 ? colorFor(val, maxValue) : COLOR_STOPS[0];
+                const fill = colorFor(val, maxValue, chartTheme.heatmapColors);
                 const clickable = Boolean(cell && onSelectDate);
 
                 return (
@@ -242,7 +234,7 @@ export default function HeatMapChart({
                       rx={3}
                       ry={3}
                       fill={fill}
-                      stroke="var(--bg-elevated)"
+                      stroke={chartTheme.elevatedBackground}
                       strokeWidth={1}
                       role={clickable ? 'button' : undefined}
                       tabIndex={clickable ? 0 : undefined}
@@ -275,21 +267,21 @@ export default function HeatMapChart({
                 position: 'absolute',
                 left: Math.max(0, Math.min(tooltip.x + 12, svgWidth - 150)),
                 top: tooltip.y + 12 > svgHeight - 60 ? tooltip.y - 64 : tooltip.y + 12,
-                backgroundColor: 'var(--bg-elevated)',
-                border: '1px solid var(--border-color)',
+                backgroundColor: chartTheme.tooltipBackground,
+                border: `1px solid ${chartTheme.tooltipBorder}`,
                 borderRadius: 10,
                 padding: '8px 12px',
-                boxShadow: 'var(--shadow-md)',
+                boxShadow: chartTheme.tooltipShadow,
                 pointerEvents: 'none',
                 zIndex: 10,
                 fontFamily: 'var(--font-family)',
                 minWidth: 120,
               }}
             >
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+              <div style={{ fontSize: 11, color: chartTheme.legendText, marginBottom: 4 }}>
                 {tooltip.date}
               </div>
-              <div style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 600 }}>
+              <div style={{ fontSize: 13, color: chartTheme.tooltipText, fontWeight: 600 }}>
                 <span style={{ fontFamily: 'var(--font-numeric)', fontVariantNumeric: 'tabular-nums lining-nums' }}>
                   {formatNumber(tooltip.value)}
                 </span>{' '}
@@ -310,11 +302,11 @@ export default function HeatMapChart({
           paddingTop: 4,
           flex: 'none',
           fontSize: 10,
-          color: 'var(--text-muted)',
+          color: chartTheme.axisText,
         }}
       >
         <span style={{ marginRight: 2 }}>{t('chart.low')}</span>
-        {COLOR_STOPS.map((c, i) => (
+        {chartTheme.heatmapColors.map((c, i) => (
           <span
             key={`legend-${i}`}
             style={{
@@ -323,7 +315,7 @@ export default function HeatMapChart({
               height: 12,
               borderRadius: 3,
               backgroundColor: c,
-              border: '1px solid var(--border-color)',
+              border: `1px solid ${chartTheme.tooltipBorder}`,
             }}
           />
         ))}

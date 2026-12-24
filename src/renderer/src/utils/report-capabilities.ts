@@ -22,8 +22,8 @@ export function reportCapabilityKey(
 
 /**
  * Return the cached capability for exactly `[agent, period]`. Never aliases a
- * capability returned for one requested period (whose `period` may be a
- * fallback default when the requested period is unsupported) onto another key.
+ * capability returned for one requested period (whose `period` is a fallback
+ * default when the requested period is unsupported) onto another key.
  */
 export function getCachedReportCapabilities(
   agent: string | undefined,

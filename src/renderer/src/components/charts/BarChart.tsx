@@ -13,6 +13,7 @@ import {
   type Granularity,
 } from '@renderer/utils/chart-helpers';
 import { describeModelTokenCoverage } from '@renderer/utils/model-usage';
+import { useChartTheme } from '@renderer/utils/chart-theme';
 import { FONT_DISPLAY, FONT_UI } from '@renderer/utils/typography';
 import { useI18n } from '@renderer/i18n';
 
@@ -39,12 +40,6 @@ interface BarTooltipItem {
   marker?: unknown;
 }
 
-// Low-saturation warm/neutral palette
-export const MODEL_COLORS = [
-  '#D97757', '#8B7CB6', '#6B9E7A', '#C9A961', '#7BA3C4',
-  '#B85A3D', '#9B8AA6', '#8AAB7A', '#B89C5A', '#6B8AA4',
-];
-
 const TOP_N = 6;
 
 export default function BarChart({
@@ -59,6 +54,7 @@ export default function BarChart({
   onSelectDate,
 }: BarChartProps) {
   const { t } = useI18n();
+  const chartTheme = useChartTheme();
   const [showAll, setShowAll] = useState(false);
   const displayTitle =
     title ??
@@ -140,7 +136,7 @@ export default function BarChart({
           text: emptyTitle,
           left: 'center',
           top: 'middle',
-          textStyle: { color: '#9B9690', fontSize: 13, fontWeight: 'normal', fontFamily: FONT_DISPLAY },
+          textStyle: { color: chartTheme.axisText, fontSize: 13, fontWeight: 'normal', fontFamily: FONT_DISPLAY },
         },
       };
     }
@@ -167,11 +163,11 @@ export default function BarChart({
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
-        backgroundColor: '#FFFFFF',
-        borderColor: '#E5E3DC',
+        backgroundColor: chartTheme.tooltipBackground,
+        borderColor: chartTheme.tooltipBorder,
         borderWidth: 1,
-        textStyle: { color: '#2D2A26', fontSize: 12, fontFamily: FONT_UI },
-        extraCssText: 'box-shadow: 0 2px 8px rgba(45,42,38,0.08); border-radius: 8px;',
+        textStyle: { color: chartTheme.tooltipText, fontSize: 12, fontFamily: FONT_UI },
+        extraCssText: `box-shadow: ${chartTheme.tooltipShadow}; border-radius: 8px;`,
         formatter: (params: unknown) => {
           const items = Array.isArray(params) ? params : [params];
           const first = items[0] as BarTooltipItem | undefined;
@@ -204,7 +200,7 @@ export default function BarChart({
         type: 'category',
         data: dates,
         axisLabel: {
-          color: '#9B9690',
+          color: chartTheme.axisText,
           fontSize: 11,
           fontFamily: FONT_DISPLAY,
           rotate: labelRotate,
@@ -212,15 +208,15 @@ export default function BarChart({
           margin: 6,
           formatter: (value: string) => labels.get(value) ?? value,
         },
-        axisLine: { lineStyle: { color: '#E5E3DC' } },
+        axisLine: { lineStyle: { color: chartTheme.axisLine } },
         axisTick: { show: false },
       },
       yAxis: {
         type: 'value',
         name: isCost ? t('chart.estimatedCostAxis') : t('chart.tokens'),
-        nameTextStyle: { color: '#9B9690', fontSize: 11, fontFamily: FONT_DISPLAY },
+        nameTextStyle: { color: chartTheme.axisText, fontSize: 11, fontFamily: FONT_DISPLAY },
         axisLabel: {
-          color: '#9B9690',
+          color: chartTheme.axisText,
           fontSize: 11,
           fontFamily: FONT_DISPLAY,
           margin: 4,
@@ -234,7 +230,7 @@ export default function BarChart({
         },
         axisLine: { show: false },
         axisTick: { show: false },
-        splitLine: { lineStyle: { color: '#EFEEE8', type: 'dashed' } },
+        splitLine: { lineStyle: { color: chartTheme.gridLine, type: 'dashed' } },
       },
       series: visibleSeries.map((s, i) => ({
         name: s.name,
@@ -243,12 +239,14 @@ export default function BarChart({
         data: s.data,
         emphasis: { focus: 'series' },
         itemStyle: {
-          color: s.name === otherLabel ? '#C5C0B8' : MODEL_COLORS[i % MODEL_COLORS.length],
+          color: s.name === otherLabel
+            ? chartTheme.otherColor
+            : chartTheme.modelColors[i % chartTheme.modelColors.length],
           borderRadius: i === visibleSeries.length - 1 ? [4, 4, 0, 0] : [0, 0, 0, 0],
         },
       })),
     };
-  }, [dates, visibleSeries, otherLabel, metric, granularity, today, t, tokensCoverage, entries.length]);
+  }, [dates, visibleSeries, otherLabel, metric, granularity, today, t, tokensCoverage, entries.length, chartTheme]);
 
   const formatLegendValue = (value: number): string =>
     metric === 'cost' ? formatCost(value) : formatNumber(value);
@@ -285,7 +283,9 @@ export default function BarChart({
         }}
       >
         {legendItems.map(([name, val], i) => {
-          const color = name === otherLabel ? '#C5C0B8' : MODEL_COLORS[i % MODEL_COLORS.length];
+          const color = name === otherLabel
+            ? chartTheme.otherColor
+            : chartTheme.modelColors[i % chartTheme.modelColors.length];
           return (
             <span
               key={name}
@@ -342,6 +342,7 @@ export default function BarChart({
       {/* Chart */}
       <ReactECharts
         option={option}
+        notMerge
         onEvents={onEvents}
         style={{ height, width: '100%' }}
         opts={{ renderer: 'canvas' }}

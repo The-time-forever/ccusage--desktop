@@ -12,6 +12,7 @@ import {
   type Granularity,
 } from './chart-helpers';
 import { FONT_DISPLAY, FONT_UI } from './typography';
+import type { ChartTheme } from './chart-theme';
 
 export type LineChartMetric = ChartMetric | 'both';
 
@@ -23,6 +24,7 @@ export interface BuildLineChartOptionInput {
   metric?: LineChartMetric;
   today?: string;
   t: Translator;
+  theme: ChartTheme;
 }
 
 interface LineTooltipItem {
@@ -32,13 +34,6 @@ interface LineTooltipItem {
   value?: unknown;
   marker?: unknown;
 }
-
-const TOKEN_COLOR = '#7BA3C4';
-const COST_COLOR = '#D97757';
-const TOKEN_AREA_TOP = 'rgba(123, 163, 196, 0.25)';
-const TOKEN_AREA_BOTTOM = 'rgba(123, 163, 196, 0.01)';
-const COST_AREA_TOP = 'rgba(217, 119, 87, 0.20)';
-const COST_AREA_BOTTOM = 'rgba(217, 119, 87, 0.01)';
 
 function formatTokenTick(v: number): string {
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
@@ -59,6 +54,7 @@ export function buildLineChartOption({
   metric = 'tokens',
   today,
   t,
+  theme,
 }: BuildLineChartOptionInput) {
   // Build the full date range so the x-axis never has gaps — days without
   // data still appear as 0, preserving the true rhythm of usage.
@@ -81,7 +77,7 @@ export function buildLineChartOption({
         left: 'center',
         top: 'middle',
         textStyle: {
-          color: '#9B9690',
+          color: theme.axisText,
           fontSize: 13,
           fontWeight: 'normal',
           fontFamily: FONT_DISPLAY,
@@ -115,8 +111,8 @@ export function buildLineChartOption({
     type: 'line' as const,
     smooth: true,
     data: tokens,
-    lineStyle: { color: TOKEN_COLOR, width: 2.5 },
-    itemStyle: { color: TOKEN_COLOR },
+    lineStyle: { color: theme.tokenColor, width: 2.5 },
+    itemStyle: { color: theme.tokenColor },
     areaStyle: {
       color: {
         type: 'linear' as const,
@@ -125,8 +121,8 @@ export function buildLineChartOption({
         x2: 0,
         y2: 1,
         colorStops: [
-          { offset: 0, color: TOKEN_AREA_TOP },
-          { offset: 1, color: TOKEN_AREA_BOTTOM },
+          { offset: 0, color: theme.tokenAreaTop },
+          { offset: 1, color: theme.tokenAreaBottom },
         ],
       },
     },
@@ -144,8 +140,8 @@ export function buildLineChartOption({
     smooth: true,
     yAxisIndex: 1,
     data: cost,
-    lineStyle: { color: COST_COLOR, width: 2 },
-    itemStyle: { color: COST_COLOR },
+    lineStyle: { color: theme.costColor, width: 2 },
+    itemStyle: { color: theme.costColor },
     symbol: 'circle',
     symbolSize: 5,
     connectNulls: true,
@@ -157,8 +153,8 @@ export function buildLineChartOption({
         type: 'line' as const,
         smooth: true,
         data: cost,
-        lineStyle: { color: COST_COLOR, width: 2.5 },
-        itemStyle: { color: COST_COLOR },
+        lineStyle: { color: theme.costColor, width: 2.5 },
+        itemStyle: { color: theme.costColor },
         areaStyle: {
           color: {
             type: 'linear' as const,
@@ -167,8 +163,8 @@ export function buildLineChartOption({
             x2: 0,
             y2: 1,
             colorStops: [
-              { offset: 0, color: COST_AREA_TOP },
-              { offset: 1, color: COST_AREA_BOTTOM },
+              { offset: 0, color: theme.costAreaTop },
+              { offset: 1, color: theme.costAreaBottom },
             ],
           },
         },
@@ -182,13 +178,13 @@ export function buildLineChartOption({
     type: 'value' as const,
     name: isCost ? t('chart.estimatedCostAxis') : tokensName,
     nameTextStyle: {
-      color: isCost ? COST_COLOR : TOKEN_COLOR,
+      color: isCost ? theme.costColor : theme.tokenColor,
       fontSize: 11,
       fontFamily: FONT_DISPLAY,
       padding: [0, 0, 0, 0],
     },
     axisLabel: {
-      color: '#9B9690',
+      color: theme.axisText,
       fontSize: 11,
       fontFamily: FONT_DISPLAY,
       formatter: isCost
@@ -198,7 +194,7 @@ export function buildLineChartOption({
     },
     axisLine: { show: false },
     axisTick: { show: false },
-    splitLine: { lineStyle: { color: '#EFEEE8', type: 'dashed' } },
+    splitLine: { lineStyle: { color: theme.gridLine, type: 'dashed' } },
   };
 
   const dualYAxis = [
@@ -206,13 +202,13 @@ export function buildLineChartOption({
       type: 'value' as const,
       name: tokensName,
       nameTextStyle: {
-        color: TOKEN_COLOR,
+        color: theme.tokenColor,
         fontSize: 11,
         fontFamily: FONT_DISPLAY,
         padding: [0, 0, 0, 0],
       },
       axisLabel: {
-        color: '#9B9690',
+        color: theme.axisText,
         fontSize: 11,
         fontFamily: FONT_DISPLAY,
         formatter: (v: number) => formatTokenTick(v),
@@ -220,18 +216,18 @@ export function buildLineChartOption({
       },
       axisLine: { show: false },
       axisTick: { show: false },
-      splitLine: { lineStyle: { color: '#EFEEE8', type: 'dashed' } },
+      splitLine: { lineStyle: { color: theme.gridLine, type: 'dashed' } },
     },
     {
       type: 'value' as const,
       name: t('chart.costAxis'),
       nameTextStyle: {
-        color: COST_COLOR,
+        color: theme.costColor,
         fontSize: 11,
         fontFamily: FONT_DISPLAY,
       },
       axisLabel: {
-        color: '#9B9690',
+        color: theme.axisText,
         fontSize: 11,
         fontFamily: FONT_DISPLAY,
         formatter: (v: number) => `$${v.toFixed(2)}`,
@@ -248,7 +244,7 @@ export function buildLineChartOption({
       left: 'center',
       top: 0,
       textStyle: {
-        color: '#2D2A26',
+        color: theme.titleText,
         fontSize: 13,
         fontWeight: 600,
         fontFamily: FONT_DISPLAY,
@@ -256,12 +252,12 @@ export function buildLineChartOption({
     },
     tooltip: {
       trigger: 'axis',
-      backgroundColor: '#FFFFFF',
-      borderColor: '#E5E3DC',
+      backgroundColor: theme.tooltipBackground,
+      borderColor: theme.tooltipBorder,
       borderWidth: 1,
-      textStyle: { color: '#2D2A26', fontSize: 12, fontFamily: FONT_UI },
-      extraCssText: 'box-shadow: 0 2px 8px rgba(45,42,38,0.08); border-radius: 8px;',
-      axisPointer: { type: 'cross', lineStyle: { color: '#D5D2CA' } },
+      textStyle: { color: theme.tooltipText, fontSize: 12, fontFamily: FONT_UI },
+      extraCssText: `box-shadow: ${theme.tooltipShadow}; border-radius: 8px;`,
+      axisPointer: { type: 'cross', lineStyle: { color: theme.axisPointer } },
       formatter: (params: unknown) => {
         const items = (Array.isArray(params) ? params : [params]).filter(
           (item): item is LineTooltipItem =>
@@ -310,7 +306,7 @@ export function buildLineChartOption({
     },
     legend: {
       top: 18,
-      textStyle: { color: '#6B6660', fontSize: 11, fontFamily: FONT_UI },
+      textStyle: { color: theme.legendText, fontSize: 11, fontFamily: FONT_UI },
       itemWidth: 14,
       itemHeight: 8,
       itemGap: 12,
@@ -327,7 +323,7 @@ export function buildLineChartOption({
       boundaryGap: false,
       data: dates,
       axisLabel: {
-        color: '#9B9690',
+        color: theme.axisText,
         fontSize: 11,
         fontFamily: FONT_DISPLAY,
         rotate: labelRotate,
@@ -337,7 +333,7 @@ export function buildLineChartOption({
         align: 'right',
         formatter: (value: string) => labels.get(value) ?? value,
       },
-      axisLine: { lineStyle: { color: '#E5E3DC' } },
+      axisLine: { lineStyle: { color: theme.axisLine } },
       axisTick: { show: false },
     },
     yAxis: isBoth ? dualYAxis : singleYAxis,
