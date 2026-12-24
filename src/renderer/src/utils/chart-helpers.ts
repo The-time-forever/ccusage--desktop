@@ -2,13 +2,23 @@ import type {
   ReportJson,
   DayEntry,
   ModelBreakdown,
-  ModelEntry,
   SummaryEntry,
   BillingBlock,
   PeriodGroup,
 } from '@shared/report-types';
 import type { Language, ReportPeriod } from '@shared/types';
 import { getMonthShortLabels } from '@renderer/i18n/format';
+import {
+  cloneModelBreakdown,
+  getEntryModelBreakdowns,
+  isFiniteNumber,
+  mergeModelBreakdownValues,
+  mergeModelBreakdowns,
+  normalizeModelBreakdowns,
+  resolveModelTokens,
+  summarizeModelTokenCoverage,
+  type ModelTokenCoverage,
+} from './model-usage';
 import {
   formatLocalDate,
   getBucketKey,
@@ -54,74 +64,40 @@ export interface ReportTotals {
 }
 
 /**
- * Convert a Codex-style `models` object into the unified `modelBreakdowns` array.
- *
- * Codex output shape:
- *   "models": {
- *     "gpt-5.3-codex": { "inputTokens": 100, "outputTokens": 15, "totalTokens": 227, "costUSD": 0.0004 }
- *   }
- *
- * Unified shape:
- *   "modelBreakdowns": [
- *     { "modelName": "gpt-5.3-codex", "inputTokens": 100, "outputTokens": 15, "cost": 0.0004 }
- *   ]
- */
-function normalizeModelBreakdowns(entry: DayEntry): ModelBreakdown[] {
-  // Already in unified format
-  if (entry.modelBreakdowns && entry.modelBreakdowns.length > 0) {
-    return entry.modelBreakdowns;
-  }
-
-  // Codex-style: models is an object keyed by model name
-  if (entry.models && typeof entry.models === 'object') {
-    return Object.entries(entry.models).map(([modelName, me]) => {
-      const model = me as ModelEntry;
-      const cost = model.cost ?? model.costUSD ?? 0;
-      return {
-        modelName,
-        inputTokens: model.inputTokens ?? 0,
-        outputTokens: model.outputTokens ?? 0,
-        cost,
-        cacheCreationTokens: model.cacheCreationTokens,
-        cacheReadTokens: model.cacheReadTokens,
-        reasoningOutputTokens: model.reasoningOutputTokens,
-        isFallback: model.isFallback,
-      };
-    });
-  }
-
-  return [];
-}
-
-/**
  * Normalize a single DayEntry: fill in missing fields from alternate formats
  * (e.g. Codex uses `costUSD` instead of `totalCost`, nested `period` keys, etc.)
+ * Returns a cloned entry so aggregating or formatting never mutates the parsed
+ * source records.
  */
 function normalizeEntry(entry: DayEntry): DayEntry {
-  // Ensure date field exists — some adapters use `week`, `month`, or `sessionId`
-  // All-agent reports use `period` instead of `date`
-  if (!entry.date) {
-    entry.date = entry.period || entry.week || entry.month || entry.sessionId || '';
-  }
+  const models =
+    entry.models && typeof entry.models === 'object'
+      ? Object.fromEntries(
+          Object.entries(entry.models).map(([name, model]) => [name, { ...model }])
+        )
+      : entry.models;
 
-  // Ensure modelBreakdowns is populated from the `models` object if needed
-  if (!entry.modelBreakdowns || entry.modelBreakdowns.length === 0) {
-    entry.modelBreakdowns = normalizeModelBreakdowns(entry);
-  }
+  const normalized: DayEntry = {
+    ...entry,
+    date: entry.date || entry.period || entry.week || entry.month || entry.sessionId || '',
+    modelBreakdowns: normalizeModelBreakdowns(entry),
+    models,
+    modelsUsed: entry.modelsUsed ? [...entry.modelsUsed] : [],
+  };
 
   // Ensure totalCost is set — some adapters (Codex) use `costUSD` instead
-  if (entry.totalCost === undefined && typeof entry.costUSD === 'number') {
-    entry.totalCost = entry.costUSD;
-  } else if ((!entry.totalCost || entry.totalCost === 0) && entry.costUSD) {
-    entry.totalCost = entry.costUSD;
+  if (normalized.totalCost === undefined && typeof normalized.costUSD === 'number') {
+    normalized.totalCost = normalized.costUSD;
+  } else if ((!normalized.totalCost || normalized.totalCost === 0) && normalized.costUSD) {
+    normalized.totalCost = normalized.costUSD;
   }
 
   // Ensure modelsUsed is populated from modelBreakdowns if missing
-  if (!entry.modelsUsed || entry.modelsUsed.length === 0) {
-    entry.modelsUsed = entry.modelBreakdowns.map((mb) => mb.modelName);
+  if (!normalized.modelsUsed || normalized.modelsUsed.length === 0) {
+    normalized.modelsUsed = normalized.modelBreakdowns.map((mb) => mb.modelName);
   }
 
-  return entry;
+  return normalized;
 }
 
 function extractEntries(obj: DayEntry[] | PeriodGroup | undefined): DayEntry[] {
@@ -155,10 +131,6 @@ function extractBlocks(rawBlocks: unknown): BillingBlock[] {
       ...block,
       models: Array.isArray(block.models) ? [...block.models] : block.models,
     }));
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
 }
 
 function summarizeEntries(entries: DayEntry[]): ReportTotals {
@@ -296,16 +268,9 @@ export function parseReportJson(raw: string): ParsedReport | null {
       for (const mb of entry.modelBreakdowns ?? []) {
         const existing = byModel.get(mb.modelName);
         if (existing) {
-          byModel.set(mb.modelName, {
-            ...existing,
-            inputTokens: existing.inputTokens + mb.inputTokens,
-            outputTokens: existing.outputTokens + mb.outputTokens,
-            cost: existing.cost + mb.cost,
-            cacheCreationTokens: (existing.cacheCreationTokens ?? 0) + (mb.cacheCreationTokens ?? 0),
-            cacheReadTokens: (existing.cacheReadTokens ?? 0) + (mb.cacheReadTokens ?? 0),
-          });
+          byModel.set(mb.modelName, mergeModelBreakdownValues(existing, mb));
         } else {
-          byModel.set(mb.modelName, { ...mb });
+          byModel.set(mb.modelName, cloneModelBreakdown(mb));
         }
       }
     }
@@ -434,11 +399,13 @@ export function buildHeatMapData(entries: DayEntry[]): { data: HeatMapData[]; xL
   const grid = new Map<string, number>();
 
   for (const entry of entries) {
-    const breakdowns = entry.modelBreakdowns ?? [];
+    const breakdowns = getEntryModelBreakdowns(entry);
     for (const mb of breakdowns) {
+      const tokens = resolveModelTokens(mb).tokens;
+      if (tokens === null) continue;
       modelSet.add(mb.modelName);
       const key = `${entry.date}|${mb.modelName}`;
-      grid.set(key, (grid.get(key) ?? 0) + mb.inputTokens + mb.outputTokens);
+      grid.set(key, (grid.get(key) ?? 0) + tokens);
     }
     if (breakdowns.length === 0 && entry.totalTokens) {
       const key = `${entry.date}|__unknown__`;
@@ -670,10 +637,6 @@ export function formatBucketLabel(
   return base;
 }
 
-function cloneBreakdown(mb: ModelBreakdown): ModelBreakdown {
-  return { ...mb };
-}
-
 /**
  * Aggregate raw DayEntry[] into the requested granularity.
  *
@@ -701,8 +664,8 @@ export function aggregateEntries(entries: DayEntry[], granularity: Granularity):
         inputTokens: e.inputTokens ?? 0,
         outputTokens: e.outputTokens ?? 0,
         totalCost: e.totalCost ?? e.costUSD ?? 0,
-        modelBreakdowns: e.modelBreakdowns ?? [],
-        modelsUsed: e.modelsUsed ?? [],
+        modelBreakdowns: getEntryModelBreakdowns(e),
+        modelsUsed: [...(e.modelsUsed ?? [])],
       };
     });
   }
@@ -712,13 +675,14 @@ export function aggregateEntries(entries: DayEntry[], granularity: Granularity):
     for (const e of sorted) {
       // Monday of the ISO week: identical to generateDateRange's weekly key.
       const key = getBucketKey(e.date!, 'weekly');
+      const breakdowns = getEntryModelBreakdowns(e);
       const bucket = buckets.get(key);
       if (bucket) {
         bucket.totalTokens += e.totalTokens ?? 0;
         bucket.inputTokens += e.inputTokens ?? 0;
         bucket.outputTokens += e.outputTokens ?? 0;
         bucket.totalCost += e.totalCost ?? e.costUSD ?? 0;
-        mergeBreakdowns(bucket.modelBreakdowns, e.modelBreakdowns ?? []);
+        mergeModelBreakdowns(bucket.modelBreakdowns, breakdowns);
         for (const m of e.modelsUsed ?? []) if (!bucket.modelsUsed.includes(m)) bucket.modelsUsed.push(m);
       } else {
         buckets.set(key, {
@@ -728,7 +692,7 @@ export function aggregateEntries(entries: DayEntry[], granularity: Granularity):
           inputTokens: e.inputTokens ?? 0,
           outputTokens: e.outputTokens ?? 0,
           totalCost: e.totalCost ?? e.costUSD ?? 0,
-          modelBreakdowns: (e.modelBreakdowns ?? []).map(cloneBreakdown),
+          modelBreakdowns: breakdowns,
           modelsUsed: [...(e.modelsUsed ?? [])],
         });
       }
@@ -740,13 +704,14 @@ export function aggregateEntries(entries: DayEntry[], granularity: Granularity):
   const buckets = new Map<string, AggregatedEntry>();
   for (const e of sorted) {
     const key = getBucketKey(e.date!, 'monthly');
+    const breakdowns = getEntryModelBreakdowns(e);
     const bucket = buckets.get(key);
     if (bucket) {
       bucket.totalTokens += e.totalTokens ?? 0;
       bucket.inputTokens += e.inputTokens ?? 0;
       bucket.outputTokens += e.outputTokens ?? 0;
       bucket.totalCost += e.totalCost ?? e.costUSD ?? 0;
-      mergeBreakdowns(bucket.modelBreakdowns, e.modelBreakdowns ?? []);
+      mergeModelBreakdowns(bucket.modelBreakdowns, breakdowns);
       for (const m of e.modelsUsed ?? []) if (!bucket.modelsUsed.includes(m)) bucket.modelsUsed.push(m);
     } else {
       buckets.set(key, {
@@ -756,27 +721,12 @@ export function aggregateEntries(entries: DayEntry[], granularity: Granularity):
         inputTokens: e.inputTokens ?? 0,
         outputTokens: e.outputTokens ?? 0,
         totalCost: e.totalCost ?? e.costUSD ?? 0,
-        modelBreakdowns: (e.modelBreakdowns ?? []).map(cloneBreakdown),
+        modelBreakdowns: breakdowns,
         modelsUsed: [...(e.modelsUsed ?? [])],
       });
     }
   }
   return [...buckets.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
-}
-
-function mergeBreakdowns(target: ModelBreakdown[], source: ModelBreakdown[]): void {
-  for (const src of source) {
-    const existing = target.find((t) => t.modelName === src.modelName);
-    if (existing) {
-      existing.inputTokens += src.inputTokens;
-      existing.outputTokens += src.outputTokens;
-      existing.cost += src.cost;
-      existing.cacheCreationTokens = (existing.cacheCreationTokens ?? 0) + (src.cacheCreationTokens ?? 0);
-      existing.cacheReadTokens = (existing.cacheReadTokens ?? 0) + (src.cacheReadTokens ?? 0);
-    } else {
-      target.push(cloneBreakdown(src));
-    }
-  }
 }
 
 /**
@@ -852,38 +802,61 @@ export function buildTimeSeriesData(
   return { dates, tokens, cost };
 }
 
+export interface StackedBarData {
+  dates: string[];
+  models: string[];
+  series: Array<{ name: string; data: number[] }>;
+  /**
+   * How completely model-level token totals cover entry.totalTokens across the
+   * supplied entries. Only the token metric depends on this; cost charts are
+   * independent of token-field completeness.
+   */
+  tokensCoverage: ModelTokenCoverage;
+}
+
 export function buildStackedBarData(
   entries: DayEntry[],
   fullRange?: string[],
   metric: ChartMetric = 'tokens',
-): { dates: string[]; models: string[]; series: Array<{ name: string; data: number[] }> } {
+): StackedBarData {
+  // Use the provided full date range (with gaps filled) or fall back to
+  // dates that actually have data.
+  const dates = fullRange ?? [...new Set(entries.map((e) => e.date).filter((d): d is string => !!d))].sort();
+  const tokensCoverage = summarizeModelTokenCoverage(entries);
+
+  // When no model has a reliable token total (neither kernel totalTokens nor
+  // complete mutually exclusive components), hide the token chart instead of
+  // drawing an incomplete subtotal as if it were the full total.
+  if (metric === 'tokens' && tokensCoverage.status === 'unavailable') {
+    return { dates, models: [], series: [], tokensCoverage };
+  }
+
   const modelSet = new Set<string>();
   const grid = new Map<string, Map<string, number>>();
 
   for (const entry of entries) {
-    const breakdowns = entry.modelBreakdowns ?? [];
+    const breakdowns = getEntryModelBreakdowns(entry);
     for (const mb of breakdowns) {
+      let amount: number;
+      if (metric === 'cost') {
+        amount = typeof mb.cost === 'number' && Number.isFinite(mb.cost) ? mb.cost : 0;
+      } else {
+        const resolved = resolveModelTokens(mb);
+        if (resolved.tokens === null) continue;
+        amount = resolved.tokens;
+      }
       modelSet.add(mb.modelName);
       const key = `${entry.date}|${mb.modelName}`;
       const existing = grid.get(key) ?? new Map();
-      const amount =
-        metric === 'cost'
-          ? typeof mb.cost === 'number' && Number.isFinite(mb.cost)
-            ? mb.cost
-            : 0
-          : mb.inputTokens + mb.outputTokens;
       existing.set(metric, (existing.get(metric) ?? 0) + amount);
       grid.set(key, existing);
     }
   }
 
-  // Use the provided full date range (with gaps filled) or fall back to
-  // dates that actually have data.
-  const dates = fullRange ?? [...new Set(entries.map((e) => e.date).filter((d): d is string => !!d))].sort();
   const models = [...modelSet].sort();
 
   if (models.length === 0) {
-    return { dates, models: [], series: [] };
+    return { dates, models: [], series: [], tokensCoverage };
   }
 
   const series = models.map((model) => ({
@@ -891,5 +864,5 @@ export function buildStackedBarData(
     data: dates.map((d) => grid.get(`${d}|${model}`)?.get(metric) ?? 0),
   }));
 
-  return { dates, models, series };
+  return { dates, models, series, tokensCoverage };
 }

@@ -12,6 +12,7 @@ import {
   type ChartMetric,
   type Granularity,
 } from '@renderer/utils/chart-helpers';
+import { describeModelTokenCoverage } from '@renderer/utils/model-usage';
 import { FONT_DISPLAY, FONT_UI } from '@renderer/utils/typography';
 import { useI18n } from '@renderer/i18n';
 
@@ -81,9 +82,17 @@ export default function BarChart({
     [fromDate, toDate, granularity]
   );
 
-  const { dates, series } = useMemo(
+  const { dates, series, tokensCoverage } = useMemo(
     () => buildStackedBarData(entries, fullRange, metric),
     [entries, fullRange, metric]
+  );
+
+  const coverageNote = useMemo(
+    () =>
+      metric === 'tokens' && tokensCoverage.status === 'partial'
+        ? describeModelTokenCoverage(tokensCoverage, t)
+        : null,
+    [metric, tokensCoverage, t]
   );
 
   // Aggregate per-model totals for legend ordering (Top N + "Other")
@@ -122,9 +131,13 @@ export default function BarChart({
 
   const option = useMemo(() => {
     if (dates.length === 0 || visibleSeries.length === 0) {
+      const emptyTitle =
+        metric === 'tokens' && entries.length > 0 && tokensCoverage.status === 'unavailable'
+          ? t('modelCoverage.unavailable')
+          : t('chart.noDataComparison');
       return {
         title: {
-          text: t('chart.noDataComparison'),
+          text: emptyTitle,
           left: 'center',
           top: 'middle',
           textStyle: { color: '#9B9690', fontSize: 13, fontWeight: 'normal', fontFamily: FONT_DISPLAY },
@@ -235,7 +248,7 @@ export default function BarChart({
         },
       })),
     };
-  }, [dates, visibleSeries, otherLabel, metric, granularity, today, t]);
+  }, [dates, visibleSeries, otherLabel, metric, granularity, today, t, tokensCoverage, entries.length]);
 
   const formatLegendValue = (value: number): string =>
     metric === 'cost' ? formatCost(value) : formatNumber(value);
@@ -254,6 +267,12 @@ export default function BarChart({
       >
         {displayTitle}
       </div>
+
+      {coverageNote && (
+        <p className="chart-coverage-note" role="status">
+          {coverageNote}
+        </p>
+      )}
 
       {/* Legend — its own row, flex-wrap, never overlaps the title */}
       <div

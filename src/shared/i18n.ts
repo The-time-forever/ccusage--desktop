@@ -111,6 +111,7 @@ const en = {
   'dashboard.dayDetail.title': 'Daily Details',
   'dashboard.dayDetail.models': 'Model Breakdown',
   'dashboard.dayDetail.model': 'Model',
+  'dashboard.dayDetail.modelTotal': 'Total Tokens',
   'dashboard.dayDetail.modelCost': 'Est. Cost',
   'dashboard.dayDetail.noModels': 'No model breakdown available for this day.',
   'dashboard.dayDetail.noRecord': 'No usage recorded on this date.',
@@ -362,6 +363,15 @@ const en = {
   'chart.low': 'Low',
   'chart.high': 'High',
 
+  'modelCoverage.partial': 'Model breakdowns cover {percent} of total tokens.',
+  'modelCoverage.exceeds': 'Model breakdowns total {percent} of recorded tokens.',
+  'modelCoverage.unknown': 'Model breakdown coverage could not be verified against total tokens.',
+  'modelCoverage.missingFields':
+    'Some model breakdowns are missing cache fields and may undercount tokens.',
+  'modelCoverage.missingEntryTotals': 'Some entries lack a recorded token total.',
+  'modelCoverage.unavailable':
+    'Model token breakdown is incomplete; model token totals are unavailable.',
+
   'menu.about': 'About {app}',
   'menu.preferences': 'Preferences...',
   'menu.services': 'Services',
@@ -517,6 +527,7 @@ const zhCN: Record<TranslationKey, string> = {
   'dashboard.dayDetail.title': '日详情',
   'dashboard.dayDetail.models': '模型分项',
   'dashboard.dayDetail.model': '模型',
+  'dashboard.dayDetail.modelTotal': 'Token 总数',
   'dashboard.dayDetail.modelCost': '估算费用',
   'dashboard.dayDetail.noModels': '当日没有可用的模型分项。',
   'dashboard.dayDetail.noRecord': '该日期没有使用记录。',
@@ -761,6 +772,13 @@ const zhCN: Record<TranslationKey, string> = {
   'chart.other': '其他',
   'chart.low': '低',
   'chart.high': '高',
+
+  'modelCoverage.partial': '模型分项覆盖总 Token 的 {percent}。',
+  'modelCoverage.exceeds': '模型分项合计为记录总 Token 的 {percent}。',
+  'modelCoverage.unknown': '无法核实模型分项对总 Token 的覆盖情况。',
+  'modelCoverage.missingFields': '部分模型分项缺少缓存字段，Token 总量可能偏低。',
+  'modelCoverage.missingEntryTotals': '部分条目缺少记录的总 Token。',
+  'modelCoverage.unavailable': '模型 Token 分项不完整，无法提供完整的模型 Token 总量。',
 
   'menu.about': '关于 {app}',
   'menu.preferences': '偏好设置…',

@@ -1531,6 +1531,18 @@ h4 {
   text-align: right;
 }
 
+.chart-coverage-note,
+.detail-coverage-note {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.detail-coverage-note {
+  margin-top: -4px;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

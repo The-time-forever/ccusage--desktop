@@ -3,9 +3,12 @@ export interface ModelBreakdown {
   inputTokens: number;
   outputTokens: number;
   cost: number;
+  /** Kernel-provided total when available (e.g. unified adapter output). */
+  totalTokens?: number;
   cacheCreationTokens?: number;
   cacheReadTokens?: number;
   reasoningOutputTokens?: number;
+  missingPricing?: boolean;
   isFallback?: boolean;
 }
 
@@ -23,6 +26,7 @@ export interface ModelEntry {
   cacheCreationTokens?: number;
   cacheReadTokens?: number;
   reasoningOutputTokens?: number;
+  missingPricing?: boolean;
   isFallback?: boolean;
 }
 

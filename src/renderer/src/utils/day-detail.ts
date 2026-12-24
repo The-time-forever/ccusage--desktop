@@ -1,4 +1,10 @@
 import type { DayEntry, ModelBreakdown, ModelEntry } from '@shared/report-types';
+import {
+  getEntryModelBreakdowns,
+  resolveModelTokens,
+  summarizeModelTokenCoverage,
+  type ModelTokenCoverage,
+} from './model-usage';
 
 /** A numeric field from the CLI output. `present` separates a real 0 from a missing value. */
 export interface NumericField {
@@ -15,6 +21,7 @@ export interface CacheHitRate {
 
 export interface ModelDetailRow {
   modelName: string;
+  totalTokens: NumericField;
   inputTokens: NumericField;
   outputTokens: NumericField;
   cacheReadTokens: NumericField;
@@ -33,6 +40,8 @@ export interface DayDetail {
   cost: NumericField;
   cacheHitRate: CacheHitRate;
   models: ModelDetailRow[];
+  /** Completeness of model-level token totals relative to the day total. */
+  modelTokenCoverage: ModelTokenCoverage;
 }
 
 export interface MonthDetail {
@@ -52,6 +61,7 @@ export interface MonthDetail {
 }
 
 interface ModelAccumulator {
+  totalTokens: NumericField[];
   inputTokens: NumericField[];
   outputTokens: NumericField[];
   cacheReadTokens: NumericField[];
@@ -123,8 +133,22 @@ function computeCacheHitRate(
   return { value: (cacheRead.value / promptTokens) * 100, status: 'available' };
 }
 
+function resolvedTotalField(model: {
+  totalTokens?: unknown;
+  inputTokens?: unknown;
+  outputTokens?: unknown;
+  cacheReadTokens?: unknown;
+  cacheCreationTokens?: unknown;
+}): NumericField {
+  const resolution = resolveModelTokens(model);
+  return resolution.complete && resolution.tokens !== null
+    ? { present: true, value: resolution.tokens }
+    : missingField();
+}
+
 interface RawModelUsage {
   modelName: string;
+  totalTokens: NumericField;
   inputTokens: NumericField;
   outputTokens: NumericField;
   cacheReadTokens: NumericField;
@@ -134,36 +158,29 @@ interface RawModelUsage {
 
 function modelsForEntry(entry: DayEntry): RawModelUsage[] {
   // Prefer the raw Codex-style `models` map when present so optional fields
-  // keep their missing/present distinction.
+  // keep their missing/present distinction. The token total resolution still
+  // applies the same helper used by charts (including `totalTokens`).
   if (entry.models && typeof entry.models === 'object' && Object.keys(entry.models).length > 0) {
     return Object.entries(entry.models).map(([modelName, raw]) => {
       const model = (raw ?? {}) as Partial<ModelEntry> & Record<string, unknown>;
       const cost = toField(model.cost);
-      if (!cost.present) {
-        const costUSD = toField(model.costUSD);
-        return {
-          modelName,
-          inputTokens: toField(model.inputTokens),
-          outputTokens: toField(model.outputTokens),
-          cacheReadTokens: toField(model.cacheReadTokens),
-          cacheCreationTokens: toField(model.cacheCreationTokens),
-          cost: costUSD,
-        };
-      }
+      const costField = cost.present ? cost : toField(model.costUSD);
       return {
         modelName,
+        totalTokens: resolvedTotalField(model),
         inputTokens: toField(model.inputTokens),
         outputTokens: toField(model.outputTokens),
         cacheReadTokens: toField(model.cacheReadTokens),
         cacheCreationTokens: toField(model.cacheCreationTokens),
-        cost,
+        cost: costField,
       };
     });
   }
 
-  const breakdowns: ModelBreakdown[] = entry.modelBreakdowns ?? [];
+  const breakdowns: ModelBreakdown[] = getEntryModelBreakdowns(entry);
   return breakdowns.map((model) => ({
     modelName: model.modelName,
+    totalTokens: resolvedTotalField(model),
     inputTokens: toField(model.inputTokens),
     outputTokens: toField(model.outputTokens),
     cacheReadTokens: toField(model.cacheReadTokens),
@@ -179,6 +196,7 @@ function buildModelRows(entries: DayEntry[]): ModelDetailRow[] {
     let acc = byModel.get(modelName);
     if (!acc) {
       acc = {
+        totalTokens: [],
         inputTokens: [],
         outputTokens: [],
         cacheReadTokens: [],
@@ -193,6 +211,7 @@ function buildModelRows(entries: DayEntry[]): ModelDetailRow[] {
   for (const entry of entries) {
     for (const model of modelsForEntry(entry)) {
       const acc = accumulatorFor(model.modelName);
+      acc.totalTokens.push(model.totalTokens);
       acc.inputTokens.push(model.inputTokens);
       acc.outputTokens.push(model.outputTokens);
       acc.cacheReadTokens.push(model.cacheReadTokens);
@@ -203,6 +222,7 @@ function buildModelRows(entries: DayEntry[]): ModelDetailRow[] {
 
   const rows: ModelDetailRow[] = [...byModel.entries()].map(([modelName, acc]) => ({
     modelName,
+    totalTokens: sumFields(acc.totalTokens),
     inputTokens: sumFields(acc.inputTokens),
     outputTokens: sumFields(acc.outputTokens),
     cacheReadTokens: sumFields(acc.cacheReadTokens),
@@ -219,6 +239,7 @@ function buildModelRows(entries: DayEntry[]): ModelDetailRow[] {
       // name visible while leaving every metric explicitly missing.
       rows.push({
         modelName,
+        totalTokens: missingField(),
         inputTokens: missingField(),
         outputTokens: missingField(),
         cacheReadTokens: missingField(),
@@ -237,6 +258,7 @@ function buildModelRows(entries: DayEntry[]): ModelDetailRow[] {
  * are confirmed zeros rather than missing values.
  */
 export function buildDayDetail(date: string, entries: DayEntry[]): DayDetail {
+  const modelTokenCoverage = summarizeModelTokenCoverage(entries);
   if (entries.length === 0) {
     const inputTokens = zeroField();
     const cacheReadTokens = zeroField();
@@ -252,6 +274,7 @@ export function buildDayDetail(date: string, entries: DayEntry[]): DayDetail {
       cost: zeroField(),
       cacheHitRate: computeCacheHitRate(inputTokens, cacheReadTokens, cacheCreationTokens),
       models: [],
+      modelTokenCoverage,
     };
   }
 
@@ -275,6 +298,7 @@ export function buildDayDetail(date: string, entries: DayEntry[]): DayDetail {
     cost,
     cacheHitRate: computeCacheHitRate(inputTokens, cacheReadTokens, cacheCreationTokens),
     models: buildModelRows(entries),
+    modelTokenCoverage,
   };
 }
 

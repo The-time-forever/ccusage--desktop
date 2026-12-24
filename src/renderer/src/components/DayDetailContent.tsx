@@ -6,6 +6,7 @@ import {
   formatFieldValue,
   type DayDetail,
 } from '@renderer/utils/day-detail';
+import { describeModelTokenCoverage } from '@renderer/utils/model-usage';
 import DetailMetric from './DetailMetric';
 
 interface DayDetailContentProps {
@@ -22,6 +23,10 @@ export default function DayDetailContent({ detail }: DayDetailContentProps) {
       : detail.cacheHitRate.status === 'noPromptTokens'
         ? t('dashboard.breakdown.cacheHitNoPrompt')
         : undefined;
+  const coverageNotice =
+    detail.hasRecord && detail.models.length > 0
+      ? describeModelTokenCoverage(detail.modelTokenCoverage, t)
+      : null;
 
   return (
     <>
@@ -64,6 +69,11 @@ export default function DayDetailContent({ detail }: DayDetailContentProps) {
       <p className="breakdown-formula">{t('dashboard.breakdown.cacheHitFormula')}</p>
 
       <h3 className="detail-section-title">{t('dashboard.dayDetail.models')}</h3>
+      {coverageNotice && (
+        <p className="detail-coverage-note" role="status">
+          {coverageNotice}
+        </p>
+      )}
       {detail.models.length === 0 ? (
         <div className="detail-empty">
           {detail.hasRecord ? t('dashboard.dayDetail.noModels') : t('dashboard.dayDetail.noRecord')}
@@ -74,6 +84,7 @@ export default function DayDetailContent({ detail }: DayDetailContentProps) {
             <thead>
               <tr>
                 <th scope="col">{t('dashboard.dayDetail.model')}</th>
+                <th scope="col">{t('dashboard.dayDetail.modelTotal')}</th>
                 <th scope="col">{t('dashboard.metric.input')}</th>
                 <th scope="col">{t('dashboard.metric.output')}</th>
                 <th scope="col">{t('dashboard.metric.cacheRead')}</th>
@@ -85,6 +96,9 @@ export default function DayDetailContent({ detail }: DayDetailContentProps) {
               {detail.models.map((model) => (
                 <tr key={model.modelName}>
                   <td>{model.modelName}</td>
+                  <td className="numeric">
+                    {formatFieldValue(model.totalTokens, formatNumber, missing)}
+                  </td>
                   <td className="numeric">
                     {formatFieldValue(model.inputTokens, formatNumber, missing)}
                   </td>
