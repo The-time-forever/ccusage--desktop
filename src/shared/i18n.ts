@@ -5,7 +5,8 @@ import type { Language } from './types';
  * locale is typed as a complete `Record<TranslationKey, string>` so a missing
  * translation is a compile error.
  */
-const en = {
+/** Exported for copy audits and tests; translation keys are never shown to users. */
+export const en = {
   'app.loading': 'Application loading...',
   'app.loadingHint': 'If this persists, please restart the app.',
 
@@ -431,7 +432,7 @@ export type TranslationKey = keyof typeof en;
 export type TranslationParams = Record<string, string | number>;
 export type Translator = (key: TranslationKey, params?: TranslationParams) => string;
 
-const zhCN: Record<TranslationKey, string> = {
+export const zhCN: Record<TranslationKey, string> = {
   'app.loading': '应用加载中…',
   'app.loadingHint': '如果一直停留在此页面，请重启应用。',
 

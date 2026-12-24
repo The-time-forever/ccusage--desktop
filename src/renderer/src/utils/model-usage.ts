@@ -14,6 +14,8 @@ export interface ModelTokenInput {
   cacheReadTokens?: unknown;
   cacheCreationTokens?: unknown;
   totalTokens?: unknown;
+  /** Adapters include reasoning inside outputTokens; resolution never adds it again. */
+  reasoningOutputTokens?: unknown;
 }
 
 export type ModelTokenSource = 'total' | 'components' | 'partial' | 'unavailable';

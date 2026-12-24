@@ -65,6 +65,7 @@ import { isJsonReportResult } from '@renderer/utils/report-validation';
 import {
   collectPartialInputWarnings,
   mergeMissingPricingSummaries,
+  missingPricingFromParsed,
   summarizeEntryMissingPricing,
 } from '@renderer/utils/report-warnings';
 import BarChart from '@renderer/components/charts/BarChart';
@@ -399,10 +400,7 @@ function DashboardContent({
       identity: summaryIdentity,
       entries,
       pricing: mergeMissingPricingSummaries(
-        {
-          hasMissingPricing: summaryQueryParsed.hasMissingPricing,
-          unpricedModels: summaryQueryParsed.unpricedModels,
-        },
+        missingPricingFromParsed(summaryQueryParsed),
         summarizeEntryMissingPricing(entries)
       ),
       timestamp: summaryQueryLastUpdated,
@@ -624,21 +622,13 @@ function DashboardContent({
   const trendSourcePricing = useMemo(() => {
     if (isCombined) {
       return mergeMissingPricingSummaries(
-        combinedParsed
-          ? {
-              hasMissingPricing: combinedParsed.hasMissingPricing,
-              unpricedModels: combinedParsed.unpricedModels,
-            }
-          : null,
+        missingPricingFromParsed(combinedParsed),
         trendReady ? summarizeEntryMissingPricing(trendEntries) : null
       );
     }
     return mergeMissingPricingSummaries(
       trendUsesHistorical && historicalTrendParsed
-        ? {
-            hasMissingPricing: historicalTrendParsed.hasMissingPricing,
-            unpricedModels: historicalTrendParsed.unpricedModels,
-          }
+        ? missingPricingFromParsed(historicalTrendParsed)
         : null,
       trendReady ? summarizeEntryMissingPricing(trendEntries) : null
     );
@@ -669,12 +659,7 @@ function DashboardContent({
   const heatmapPricing = useMemo(
     () =>
       mergeMissingPricingSummaries(
-        heatmapParsed
-          ? {
-              hasMissingPricing: heatmapParsed.hasMissingPricing,
-              unpricedModels: heatmapParsed.unpricedModels,
-            }
-          : null,
+        missingPricingFromParsed(heatmapParsed),
         summarizeEntryMissingPricing(heatmapEntries)
       ),
     [heatmapParsed, heatmapEntries]
