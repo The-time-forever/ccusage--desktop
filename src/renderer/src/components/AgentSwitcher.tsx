@@ -33,6 +33,12 @@ function Mark({ id }: { id: string }) {
     : <span className="sw-letter" aria-hidden="true">{id[0].toUpperCase()}</span>;
 }
 
+/** Human-readable agent label; shared by the switcher and dashboard metadata. */
+export function getAgentLabel(id: string, allAgentsLabel: string): string {
+  if (id === ALL_AGENTS) return allAgentsLabel;
+  return Object.hasOwn(names, id) ? names[id as Agent] : id;
+}
+
 interface Props {
   value: string;
   onChange: (agent: string) => void;
@@ -48,8 +54,7 @@ export default function AgentSwitcher({ value, onChange, options, align = 'right
   const [query, setQuery] = useState('');
   const [active, setActive] = useState('');
   const listId = useId();
-  const label = (id: string) => id === ALL_AGENTS ? t('common.allAgents')
-    : Object.hasOwn(names, id) ? names[id as Agent] : id;
+  const label = (id: string) => getAgentLabel(id, t('common.allAgents'));
   const agents = options.filter(id => id !== ALL_AGENTS);
   const match = (id: string) => {
     const term = query.toLowerCase().replace(/\s/g, '');

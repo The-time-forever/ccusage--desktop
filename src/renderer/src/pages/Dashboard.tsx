@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { AppConfig } from '@shared/types';
+import type { AppConfig, CliExecutionResult, ReportOptions } from '@shared/types';
+import type { Translator } from '@shared/i18n';
 import { ALL_AGENTS, AVAILABLE_AGENTS } from '@shared/constants';
 import {
   parseReportJson,
@@ -8,35 +9,181 @@ import {
   formatNumber,
   aggregateEntries,
   computeSinceDate,
-  filterEntriesBySince,
   extractDetectedAgents,
   type Granularity,
   type AggregatedEntry,
 } from '@renderer/utils/chart-helpers';
+import { cacheKey, relativeTime } from '@renderer/utils/report-cache';
+import {
+  buildDayDetail,
+  buildMonthDetail,
+  formatCacheHitRate,
+  formatExactCost,
+  formatFieldValue,
+  type DayDetail,
+  type NumericField,
+} from '@renderer/utils/day-detail';
 import { useCachedReport } from '@renderer/hooks/use-cached-report';
 import BarChart from '@renderer/components/charts/BarChart';
 import LineChart from '@renderer/components/charts/LineChart';
 import HeatMapChart from '@renderer/components/charts/HeatMapChart';
-import AgentSwitcher from '@renderer/components/AgentSwitcher';
+import AgentSwitcher, { getAgentLabel } from '@renderer/components/AgentSwitcher';
+import DayDetailDialog from '@renderer/components/DayDetailDialog';
+import MonthDetailDialog from '@renderer/components/MonthDetailDialog';
+import ReportErrorState from '@renderer/components/ReportErrorState';
 import { useI18n } from '@renderer/i18n';
+import { formatDisplayDate } from '@renderer/i18n/format';
 
 interface DashboardProps {
   config: AppConfig;
 }
 
 type ChartView = 'trend' | 'model';
+type LoadStatus = 'loading' | 'error' | 'ready';
+type IdleLoadStatus = LoadStatus | 'idle';
+type DetailTarget = { kind: 'day'; date: string } | { kind: 'month' } | null;
 
 const GRANULARITIES: Granularity[] = ['daily', 'weekly', 'monthly'];
 
-/** Fixed sliding window for the Heat Map: last 12 months (365 days). */
+/** Fixed sliding window for the Heat Map: last 12 months (365 days inclusive). */
 const HEATMAP_WINDOW_DAYS = 365;
 
+function formatLocalDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function deriveStatus(
+  parsed: boolean,
+  hasFreshSuccess: boolean,
+  result: CliExecutionResult | null,
+  loading: boolean
+): LoadStatus {
+  if (parsed && hasFreshSuccess) return 'ready';
+  if (loading) return 'loading';
+  // A parsed result without a success timestamp for the current query key is
+  // stale (the options just changed and the hook has not re-run yet).
+  if (parsed) return 'loading';
+  if (result) return 'error';
+  return 'loading';
+}
+
+function deriveIdleStatus(
+  parsed: boolean,
+  hasFreshSuccess: boolean,
+  result: CliExecutionResult | null,
+  loading: boolean
+): IdleLoadStatus {
+  if (parsed && hasFreshSuccess) return 'ready';
+  if (loading) return 'loading';
+  if (parsed) return 'loading';
+  if (result) return 'error';
+  return 'idle';
+}
+
+function describeReportError(result: CliExecutionResult | null, t: Translator): string {
+  if (result && !result.success) {
+    const exit = t('dashboard.error.exitCode', { code: result.exitCode });
+    const stderr = result.stderr.trim();
+    if (!stderr) return exit;
+    const compact = stderr.length > 400 ? `${stderr.slice(0, 400)}…` : stderr;
+    return `${exit}: ${compact}`;
+  }
+  return t('dashboard.error.invalidJson');
+}
+
+/** Remember the newest successful update for a given query key only. */
+function useLastSuccessTimestamp(
+  key: string,
+  result: CliExecutionResult | null,
+  parsed: boolean,
+  lastUpdated: number | null,
+  loading: boolean
+): number | null {
+  const [success, setSuccess] = useState<{ key: string; ts: number } | null>(() =>
+    result?.success && parsed && lastUpdated ? { key, ts: lastUpdated } : null
+  );
+  const observedKey = useRef(key);
+
+  useEffect(() => {
+    // The hook keeps its previous result during the render where options
+    // change (and while the new request is loading), so never stamp that
+    // stale result with the new query key.
+    if (observedKey.current !== key) {
+      observedKey.current = key;
+      return;
+    }
+    if (loading || !result?.success || !parsed || !lastUpdated) return;
+    setSuccess((previous) =>
+      previous && previous.key === key && previous.ts === lastUpdated
+        ? previous
+        : { key, ts: lastUpdated }
+    );
+  }, [key, result, parsed, lastUpdated, loading]);
+
+  return success?.key === key ? success.ts : null;
+}
+
+function RefreshIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ width: '14px', height: '14px' }}
+      aria-hidden="true"
+    >
+      <path d="M21 12a9 9 0 1 1-3-6.7" />
+      <path d="M21 3v6h-6" />
+    </svg>
+  );
+}
+
+interface DashboardContentProps {
+  quickAgent: string;
+  onAgentChange: (agent: string) => void;
+  granularity: Granularity;
+  onGranularityChange: (granularity: Granularity) => void;
+  chartView: ChartView;
+  onChartViewChange: (view: ChartView) => void;
+}
+
 export default function Dashboard({ config }: DashboardProps) {
-  const { t } = useI18n();
-  const navigate = useNavigate();
   const [quickAgent, setQuickAgent] = useState(config.defaultAgent || ALL_AGENTS);
   const [granularity, setGranularity] = useState<Granularity>('daily');
   const [chartView, setChartView] = useState<ChartView>('trend');
+
+  // Remount the data view when the agent changes so every query starts from
+  // its own cache/loading state instead of briefly showing the old agent.
+  return (
+    <DashboardContent
+      key={quickAgent}
+      quickAgent={quickAgent}
+      onAgentChange={setQuickAgent}
+      granularity={granularity}
+      onGranularityChange={setGranularity}
+      chartView={chartView}
+      onChartViewChange={setChartView}
+    />
+  );
+}
+
+function DashboardContent({
+  quickAgent,
+  onAgentChange,
+  granularity,
+  onGranularityChange,
+  chartView,
+  onChartViewChange,
+}: DashboardContentProps) {
+  const { t, language } = useI18n();
+  const navigate = useNavigate();
+  const [detailTarget, setDetailTarget] = useState<DetailTarget>(null);
 
   const granularityLabels: Record<Granularity, string> = {
     daily: t('dashboard.granularity.daily'),
@@ -44,233 +191,526 @@ export default function Dashboard({ config }: DashboardProps) {
     monthly: t('dashboard.granularity.monthly'),
   };
 
-  // Sliding window for Trend/Bar charts: compute the --since date from the
-  // selected granularity.
-  // Daily: 30 days, Weekly: 182 days (26 weeks), Monthly: 365 days (12 months).
-  const sinceDate = useMemo(() => computeSinceDate(granularity), [granularity]);
+  const now = new Date();
+  const today = formatLocalDate(now);
+  const monthStart = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1));
+  const heatmapWindowStart = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - (HEATMAP_WINDOW_DAYS - 1)
+  );
+  const heatmapSinceDate = formatLocalDate(heatmapWindowStart);
+  const agentOption = quickAgent === ALL_AGENTS ? undefined : quickAgent;
 
-  // Fetch daily data from the CLI scoped to the granularity window.
-  // When agent is 'all', we omit the agent parameter to get combined data.
-  const reportOptions = useMemo(
+  // Sliding window for the Trend/Bar charts. The fixed summary below never
+  // reads from this query, so changing the granularity only affects the chart.
+  const sinceDate = computeSinceDate(granularity);
+
+  // --- Fixed summary query (month-to-date daily rows, always includes today) ---
+  const summaryReportOptions = useMemo<ReportOptions>(
     () => ({
-      agent: quickAgent === ALL_AGENTS ? undefined : quickAgent,
-      period: 'daily' as const,
+      agent: agentOption,
+      period: 'daily',
       json: true,
-      since: sinceDate
+      since: monthStart,
+      until: today,
     }),
-    [quickAgent, sinceDate]
+    [agentOption, monthStart, today]
   );
 
-  const { result: dailyResult, loading, lastUpdatedLabel, refresh } = useCachedReport(reportOptions);
+  const {
+    result: summaryResult,
+    loading: summaryLoading,
+    lastUpdated: summaryLastUpdated,
+    refresh: summaryRefresh,
+  } = useCachedReport(summaryReportOptions);
 
-  // --- Heat Map: independent data fetch (fixed 12-month window) ---
-  const heatmapSinceDate = useMemo(() => {
-    const dt = new Date();
-    dt.setDate(dt.getDate() - HEATMAP_WINDOW_DAYS);
-    const y = dt.getFullYear();
-    const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const d = String(dt.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }, []);
-
-  const heatmapReportOptions = useMemo(
-    () => ({ period: 'daily' as const, json: true, since: heatmapSinceDate }),
-    [heatmapSinceDate]
+  // --- Trend / Bar chart query (scoped to the selected granularity window) ---
+  const trendReportOptions = useMemo<ReportOptions>(
+    () => ({
+      agent: agentOption,
+      period: 'daily',
+      json: true,
+      since: sinceDate,
+      until: today,
+    }),
+    [agentOption, sinceDate, today]
   );
 
-  const { result: heatmapResult, loading: heatmapLoading, lastUpdatedLabel: heatmapLastUpdatedLabel, refresh: refreshHeatmap } = useCachedReport(heatmapReportOptions, false);
+  const {
+    result: trendResult,
+    loading: trendLoading,
+    lastUpdated: trendLastUpdated,
+    refresh: trendRefresh,
+  } = useCachedReport(trendReportOptions);
+
+  // --- Heat Map query (current agent, on-demand, annual window) ---
+  const heatmapReportOptions = useMemo<ReportOptions>(
+    () => ({
+      agent: agentOption,
+      period: 'daily',
+      json: true,
+      since: heatmapSinceDate,
+      until: today,
+    }),
+    [agentOption, heatmapSinceDate, today]
+  );
+
+  const {
+    result: heatmapResult,
+    loading: heatmapLoading,
+    lastUpdated: heatmapLastUpdated,
+    refresh: heatmapRefresh,
+  } = useCachedReport(heatmapReportOptions, false);
+
+  const summaryParsed = useMemo(() => {
+    if (!summaryResult?.success || !summaryResult.stdout) return null;
+    return parseReportJson(summaryResult.stdout);
+  }, [summaryResult]);
+
+  const trendParsed = useMemo(() => {
+    if (!trendResult?.success || !trendResult.stdout) return null;
+    return parseReportJson(trendResult.stdout);
+  }, [trendResult]);
 
   const heatmapParsed = useMemo(() => {
     if (!heatmapResult?.success || !heatmapResult.stdout) return null;
     return parseReportJson(heatmapResult.stdout);
   }, [heatmapResult]);
 
-  const heatmapEntries = useMemo(() => {
-    if (!heatmapParsed) return [];
-    return filterEntriesBySince(heatmapParsed.allEntries, heatmapSinceDate);
-  }, [heatmapParsed, heatmapSinceDate]);
+  const summaryKey = useMemo(() => cacheKey(summaryReportOptions), [summaryReportOptions]);
+  const trendKey = useMemo(() => cacheKey(trendReportOptions), [trendReportOptions]);
+  const heatmapKey = useMemo(() => cacheKey(heatmapReportOptions), [heatmapReportOptions]);
 
-  const detectedAgents = useMemo(
-    () => [...new Set([...AVAILABLE_AGENTS, ...extractDetectedAgents(heatmapEntries)])],
-    [heatmapEntries]
+  const summarySuccessAt = useLastSuccessTimestamp(
+    summaryKey,
+    summaryResult,
+    summaryParsed !== null,
+    summaryLastUpdated,
+    summaryLoading
+  );
+  const trendSuccessAt = useLastSuccessTimestamp(
+    trendKey,
+    trendResult,
+    trendParsed !== null,
+    trendLastUpdated,
+    trendLoading
+  );
+  const heatmapSuccessAt = useLastSuccessTimestamp(
+    heatmapKey,
+    heatmapResult,
+    heatmapParsed !== null,
+    heatmapLastUpdated,
+    heatmapLoading
   );
 
-  // --- Trend / Bar chart data (granularity-scoped) ---
-  const parsed = useMemo(() => {
-    if (!dailyResult?.success || !dailyResult.stdout) return null;
-    return parseReportJson(dailyResult.stdout);
-  }, [dailyResult]);
+  const summaryStatus = deriveStatus(
+    summaryParsed !== null,
+    summarySuccessAt !== null,
+    summaryResult,
+    summaryLoading
+  );
+  const trendStatus = deriveStatus(
+    trendParsed !== null,
+    trendSuccessAt !== null,
+    trendResult,
+    trendLoading
+  );
+  const heatmapStatus = deriveIdleStatus(
+    heatmapParsed !== null,
+    heatmapSuccessAt !== null,
+    heatmapResult,
+    heatmapLoading
+  );
+  const summaryReady = summaryStatus === 'ready';
+  const trendReady = trendStatus === 'ready';
+  const heatmapReady = heatmapStatus === 'ready';
 
-  // Apply a client-side safety-net filter in case the CLI returns entries
-  // outside the window (some adapters may ignore --since).
-  const filteredEntries = useMemo(() => {
-    if (!parsed) return [];
-    return filterEntriesBySince(parsed.allEntries, sinceDate);
-  }, [parsed, sinceDate]);
+  // --- Summary datasets: today and month-to-date share the same derivation ---
+  const summaryEntries = useMemo(() => summaryParsed?.allEntries ?? [], [summaryParsed]);
+  const monthDetail = useMemo(
+    () => buildMonthDetail(monthStart, today, summaryEntries),
+    [monthStart, today, summaryEntries]
+  );
+  const todayDetail = useMemo(
+    () => buildDayDetail(today, summaryEntries.filter((entry) => entry.date === today)),
+    [summaryEntries, today]
+  );
 
-  // Aggregate filtered entries into the selected granularity (for Trend/Bar).
+  // --- Trend chart data (independent from the summary query) ---
+  const trendEntries = useMemo(() => {
+    if (!trendParsed) return [];
+    return trendParsed.allEntries.filter(
+      (entry) => !!entry.date && entry.date >= sinceDate && entry.date <= today
+    );
+  }, [trendParsed, sinceDate, today]);
+
   const aggregated: AggregatedEntry[] = useMemo(() => {
-    if (filteredEntries.length === 0) return [];
-    return aggregateEntries(filteredEntries, granularity);
-  }, [filteredEntries, granularity]);
+    if (trendEntries.length === 0) return [];
+    return aggregateEntries(trendEntries, granularity);
+  }, [trendEntries, granularity]);
 
-  // Compute windowed totals from the filtered entries so stats stay consistent
-  // with the charts (which also use the filtered/aggregated data).
-  const windowTotals = useMemo(() => {
-    let totalTokens = 0;
-    let totalCost = 0;
-    let inputTokens = 0;
-    let outputTokens = 0;
-    let cacheReadTokens = 0;
-    let cacheCreationTokens = 0;
+  const hasTrendData = aggregated.length > 0;
+  const chartEntries = aggregated as unknown as import('@shared/report-types').DayEntry[];
 
-    for (const e of filteredEntries) {
-      totalTokens += e.totalTokens ?? 0;
-      totalCost += (e.totalCost ?? 0) || (e.costUSD ?? 0);
-      inputTokens += e.inputTokens ?? 0;
-      outputTokens += e.outputTokens ?? 0;
-      cacheReadTokens += e.cacheReadTokens ?? 0;
-      cacheCreationTokens += e.cacheCreationTokens ?? 0;
+  // --- Heat map data (current agent, on-demand) ---
+  const heatmapEntries = useMemo(() => {
+    if (!heatmapParsed) return [];
+    return heatmapParsed.allEntries.filter(
+      (entry) => !!entry.date && entry.date >= heatmapSinceDate && entry.date <= today
+    );
+  }, [heatmapParsed, heatmapSinceDate, today]);
+
+  const detectedAgents = useMemo(() => {
+    const agents = new Set<string>(AVAILABLE_AGENTS);
+    for (const agent of extractDetectedAgents(summaryEntries)) agents.add(agent);
+    for (const agent of extractDetectedAgents(trendEntries)) agents.add(agent);
+    for (const agent of extractDetectedAgents(heatmapEntries)) agents.add(agent);
+    return [...agents];
+  }, [summaryEntries, trendEntries, heatmapEntries]);
+
+  // --- Shared day detail resolver: one canonical day view regardless of trigger ---
+  const selectedDayDetail = useMemo<DayDetail | null>(() => {
+    if (detailTarget?.kind !== 'day') return null;
+    const date = detailTarget.date;
+
+    if (summaryReady && date >= monthStart && date <= today) {
+      return buildDayDetail(
+        date,
+        summaryEntries.filter((entry) => entry.date === date)
+      );
     }
+    if (trendReady && date >= sinceDate && date <= today) {
+      return buildDayDetail(
+        date,
+        trendEntries.filter((entry) => entry.date === date)
+      );
+    }
+    if (heatmapReady && date >= heatmapSinceDate && date <= today) {
+      return buildDayDetail(
+        date,
+        heatmapEntries.filter((entry) => entry.date === date)
+      );
+    }
+    return null;
+  }, [
+    detailTarget,
+    summaryReady,
+    summaryEntries,
+    monthStart,
+    today,
+    trendReady,
+    trendEntries,
+    sinceDate,
+    heatmapReady,
+    heatmapEntries,
+    heatmapSinceDate,
+  ]);
 
-    // Prompt-side tokens: fresh input + cache writes + cache reads. The hit
-    // rate is the share of that volume served from the read cache.
-    const promptTokens = inputTokens + cacheReadTokens + cacheCreationTokens;
+  const selectedMonthDetail =
+    detailTarget?.kind === 'month' && summaryReady ? monthDetail : null;
 
-    return {
-      totalTokens,
-      totalCost,
-      inputTokens,
-      outputTokens,
-      cacheReadTokens,
-      cacheHitRate: promptTokens > 0 ? (cacheReadTokens / promptTokens) * 100 : null,
-    };
-  }, [filteredEntries]);
+  useEffect(() => {
+    if (detailTarget?.kind === 'day' && !selectedDayDetail) {
+      setDetailTarget(null);
+    } else if (detailTarget?.kind === 'month' && !selectedMonthDetail) {
+      setDetailTarget(null);
+    }
+  }, [detailTarget, selectedDayDetail, selectedMonthDetail]);
 
-  const hasData = aggregated.length > 0;
+  const openDayDetail = useCallback((date: string) => {
+    setDetailTarget({ kind: 'day', date });
+  }, []);
 
-  const cacheHitLabel = windowTotals.cacheHitRate === null
-    ? '—'
-    : `${windowTotals.cacheHitRate.toFixed(1)}%`;
+  const openMonthDetail = useCallback(() => {
+    setDetailTarget({ kind: 'month' });
+  }, []);
 
-  // Window label for stats display, e.g. "Last 30 days"
+  const closeDetail = useCallback(() => {
+    setDetailTarget(null);
+  }, []);
+
+  const refreshingAll = summaryLoading || trendLoading || heatmapLoading;
+
+  const refreshAll = useCallback(() => {
+    void summaryRefresh();
+    void trendRefresh();
+    if (heatmapResult) void heatmapRefresh();
+  }, [summaryRefresh, trendRefresh, heatmapRefresh, heatmapResult]);
+
+  const lastSuccessAt = useMemo(() => {
+    const timestamps = [summarySuccessAt, trendSuccessAt].filter(
+      (value): value is number => value !== null
+    );
+    return timestamps.length > 0 ? Math.max(...timestamps) : null;
+  }, [summarySuccessAt, trendSuccessAt]);
+
+  const lastUpdatedText =
+    lastSuccessAt !== null
+      ? t('dashboard.lastSuccessfulUpdate', {
+          time: relativeTime(lastSuccessAt, language),
+        })
+      : summaryLoading || trendLoading
+        ? t('common.loadingPlaceholder')
+        : t('dashboard.notUpdatedYet');
+  const lastUpdatedTitle =
+    lastSuccessAt !== null ? new Date(lastSuccessAt).toLocaleString(language) : undefined;
+
+  const missing = t('common.notAvailable');
+  const loadingPlaceholder = t('common.loadingPlaceholder');
+  const activeAgentName = getAgentLabel(quickAgent, t('common.allAgents'));
+  const todayDateLabel = formatDisplayDate(language, today);
+  const monthRangeLabel = `${formatDisplayDate(language, monthStart)} – ${formatDisplayDate(
+    language,
+    today
+  )}`;
+
+  const summaryMetricValue = (
+    field: NumericField,
+    formatter: (value: number) => string
+  ): string => {
+    if (summaryStatus === 'loading') return loadingPlaceholder;
+    if (summaryStatus === 'error') return missing;
+    return formatFieldValue(field, formatter, missing);
+  };
+
+  const todayTokensValue = summaryMetricValue(todayDetail.totalTokens, formatNumber);
+  const todayCostValue = summaryMetricValue(todayDetail.cost, formatCost);
+  const monthCostValue = summaryMetricValue(monthDetail.cost, formatCost);
+
+  const todayTokensFull =
+    summaryReady && todayDetail.totalTokens.present
+      ? formatNumber(todayDetail.totalTokens.value)
+      : todayTokensValue;
+  const todayCostFull =
+    summaryReady && todayDetail.cost.present
+      ? formatExactCost(todayDetail.cost.value)
+      : todayCostValue;
+  const monthCostFull =
+    summaryReady && monthDetail.cost.present
+      ? formatExactCost(monthDetail.cost.value)
+      : monthCostValue;
+
+  const cardAria = (label: string, value: string, dateLabel: string): string =>
+    t('dashboard.summary.cardAria', { label, value, date: dateLabel });
+  const cardTitle = (aria: string): string =>
+    summaryReady ? `${aria} · ${t('dashboard.summary.openDetails')}` : aria;
+
+  const cacheHitValue =
+    summaryStatus === 'loading'
+      ? loadingPlaceholder
+      : summaryStatus === 'error'
+        ? missing
+        : formatCacheHitRate(todayDetail.cacheHitRate, missing);
+  const cacheHitHint = summaryReady
+    ? todayDetail.cacheHitRate.status === 'missingFields'
+      ? t('dashboard.breakdown.cacheHitMissing')
+      : todayDetail.cacheHitRate.status === 'noPromptTokens'
+        ? t('dashboard.breakdown.cacheHitNoPrompt')
+        : undefined
+    : undefined;
+
+  const todayTokensAria = cardAria(
+    t('dashboard.todayTokens'),
+    todayTokensFull,
+    todayDateLabel
+  );
+  const todayCostAria = cardAria(
+    t('dashboard.todayEstimatedCost'),
+    todayCostFull,
+    todayDateLabel
+  );
+  const monthCostAria = cardAria(
+    t('dashboard.monthEstimatedCost'),
+    monthCostFull,
+    monthRangeLabel
+  );
+
   const windowLabel = useMemo(() => {
     switch (granularity) {
-      case 'daily': return t('dashboard.window.daily');
-      case 'weekly': return t('dashboard.window.weekly');
-      case 'monthly': return t('dashboard.window.monthly');
+      case 'daily':
+        return t('dashboard.window.daily');
+      case 'weekly':
+        return t('dashboard.window.weekly');
+      case 'monthly':
+        return t('dashboard.window.monthly');
     }
   }, [granularity, t]);
 
-  // Convert AggregatedEntry[] back to a shape the chart components accept.
-  // The chart components only read `date`, `totalTokens`, `totalCost`,
-  // `modelBreakdowns`, and `modelsUsed`, all of which AggregatedEntry carries.
-  const chartEntries = aggregated as unknown as import('@shared/report-types').DayEntry[];
-
-  // End date of the sliding window is today. Together with `sinceDate`,
-  // this defines the full date range that charts should render — including
-  // days with zero usage — so the x-axis stays uniformly spaced.
-  const toDate = useMemo(() => {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  }, []);
+  const trendSelectDate = granularity === 'daily' ? openDayDetail : undefined;
 
   return (
     <>
-      <div className="content-header">
-        <h1>{t('dashboard.title')}</h1>
-        <p>{t('dashboard.subtitle')}</p>
+      <div className="content-header dashboard-header">
+        <div className="dashboard-header-copy">
+          <h1>{t('dashboard.title')}</h1>
+          <p>{t('dashboard.subtitle')}</p>
+        </div>
+        <div className="dashboard-toolbar">
+          <div className="dashboard-toolbar-group">
+            <span className="dashboard-toolbar-label">{t('dashboard.agent')}</span>
+            <AgentSwitcher
+              options={detectedAgents}
+              value={quickAgent}
+              onChange={onAgentChange}
+              label={t('dashboard.agent')}
+            />
+          </div>
+          <span
+            className="cache-timestamp dashboard-toolbar-updated"
+            title={lastUpdatedTitle}
+          >
+            {lastUpdatedText}
+          </span>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={refreshAll}
+            disabled={refreshingAll}
+            title={t('dashboard.refreshData')}
+            aria-label={t('dashboard.refreshData')}
+          >
+            {refreshingAll ? (
+              <span
+                className="spinner"
+                style={{ width: '14px', height: '14px', borderWidth: '2px' }}
+              />
+            ) : (
+              <RefreshIcon />
+            )}
+            {t('common.refresh')}
+          </button>
+        </div>
       </div>
+
       <div className="content-body">
-        {/* Stats row */}
+        {summaryStatus === 'error' && (
+          <ReportErrorState
+            message={t('dashboard.error.title')}
+            detail={describeReportError(summaryResult, t)}
+            retrying={summaryLoading}
+            onRetry={() => void summaryRefresh()}
+          />
+        )}
+
+        {/* Fixed summary: today + month-to-date, independent of chart range */}
         <div className="stats-grid dashboard-stats">
-          <div className="stat-card">
-            <div className="stat-label">{t('dashboard.totalCost')}</div>
-            <div className="stat-value">{formatCost(windowTotals.totalCost)}</div>
-            <div className="stat-change">{windowLabel}</div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-label">{t('dashboard.totalTokens')}</div>
-            <div className="stat-value">{formatNumber(windowTotals.totalTokens)}</div>
-            <div className="stat-change">{windowLabel}</div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-label">{t('dashboard.dataPoints')}</div>
-            <div className="stat-value">{aggregated.length}</div>
-            <div className="stat-change">{granularityLabels[granularity]}</div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-label">{t('dashboard.inputTokens')}</div>
-            <div className="stat-value">{formatNumber(windowTotals.inputTokens)}</div>
-            <div className="stat-change">{windowLabel}</div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-label">{t('dashboard.outputTokens')}</div>
-            <div className="stat-value">{formatNumber(windowTotals.outputTokens)}</div>
-            <div className="stat-change">{windowLabel}</div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-label">{t('dashboard.cacheHitRate')}</div>
-            <div className="stat-value">{cacheHitLabel}</div>
-            <div className="stat-change">
-              {windowTotals.cacheHitRate === null
-                ? windowLabel
-                : t('dashboard.cacheHitDetail', { tokens: formatNumber(windowTotals.cacheReadTokens) })}
-            </div>
-          </div>
+          <button
+            type="button"
+            className="stat-card stat-card-button"
+            onClick={() => openDayDetail(today)}
+            disabled={!summaryReady}
+            title={cardTitle(todayTokensAria)}
+            aria-label={todayTokensAria}
+          >
+            <span className="stat-label">{t('dashboard.todayTokens')}</span>
+            <span className="stat-value">{todayTokensValue}</span>
+            <span className="stat-change">{todayDateLabel}</span>
+          </button>
+          <button
+            type="button"
+            className="stat-card stat-card-button"
+            onClick={() => openDayDetail(today)}
+            disabled={!summaryReady}
+            title={cardTitle(todayCostAria)}
+            aria-label={todayCostAria}
+          >
+            <span className="stat-label">{t('dashboard.todayEstimatedCost')}</span>
+            <span className="stat-value">{todayCostValue}</span>
+            <span className="stat-change">{todayDateLabel}</span>
+          </button>
+          <button
+            type="button"
+            className="stat-card stat-card-button"
+            onClick={openMonthDetail}
+            disabled={!summaryReady}
+            title={cardTitle(monthCostAria)}
+            aria-label={monthCostAria}
+          >
+            <span className="stat-label">{t('dashboard.monthEstimatedCost')}</span>
+            <span className="stat-value">{monthCostValue}</span>
+            <span className="stat-change">{monthRangeLabel}</span>
+          </button>
         </div>
 
-        {/* Granularity + refresh controls */}
+        {/* Today's breakdown: input / output / cache read / cache write */}
         <div className="card">
-          <div className="card-header sw-toolbar">
-            <div className="card-title">{t('dashboard.usageOverview')}</div>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              {lastUpdatedLabel && (
-                <span className="cache-timestamp">{t('common.updated', { time: lastUpdatedLabel })}</span>
-              )}
-              <button
-                className="btn btn-outline btn-sm"
-                onClick={refresh}
-                disabled={loading}
-                title={t('dashboard.refreshData')}
-              >
-                {loading ? (
-                  <span className="spinner" style={{ width: '14px', height: '14px', borderWidth: '2px' }} />
-                ) : (
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ width: '14px', height: '14px' }}>
-                    <path d="M21 12a9 9 0 1 1-3-6.7" />
-                    <path d="M21 3v6h-6" />
-                  </svg>
-                )}
-                {t('common.refresh')}
-              </button>
-              <AgentSwitcher options={detectedAgents} value={quickAgent} onChange={setQuickAgent} />
+          <div className="card-header">
+            <div className="card-title">{t('dashboard.todayBreakdown')}</div>
+            <span className="cache-timestamp">{todayDateLabel}</span>
+          </div>
+          <div className="breakdown-grid">
+            <div className="breakdown-item">
+              <div className="stat-label">{t('dashboard.metric.input')}</div>
+              <div className="breakdown-value">
+                {summaryMetricValue(todayDetail.inputTokens, formatNumber)}
+              </div>
+            </div>
+            <div className="breakdown-item">
+              <div className="stat-label">{t('dashboard.metric.output')}</div>
+              <div className="breakdown-value">
+                {summaryMetricValue(todayDetail.outputTokens, formatNumber)}
+              </div>
+            </div>
+            <div className="breakdown-item">
+              <div className="stat-label">{t('dashboard.metric.cacheRead')}</div>
+              <div className="breakdown-value">
+                {summaryMetricValue(todayDetail.cacheReadTokens, formatNumber)}
+              </div>
+            </div>
+            <div className="breakdown-item">
+              <div className="stat-label">{t('dashboard.metric.cacheWrite')}</div>
+              <div className="breakdown-value">
+                {summaryMetricValue(todayDetail.cacheCreationTokens, formatNumber)}
+              </div>
+            </div>
+            <div className="breakdown-item">
+              <div className="stat-label">{t('dashboard.metric.cacheHitRate')}</div>
+              <div className="breakdown-value">{cacheHitValue}</div>
+              {cacheHitHint && <div className="breakdown-hint">{cacheHitHint}</div>}
             </div>
           </div>
+          <p className="breakdown-formula">{t('dashboard.breakdown.cacheHitFormula')}</p>
+        </div>
 
-          {/* Global granularity segmented control */}
-          <div className="granularity-tabs" role="tablist">
+        {/* Trend / by-model chart: range-scoped, independent of fixed summary */}
+        <div className="card">
+          <div className="card-header">
+            <div className="card-title">{t('dashboard.usageOverview')}</div>
+            <span className="cache-timestamp">{windowLabel}</span>
+          </div>
+
+          <div
+            className="granularity-tabs"
+            role="tablist"
+            aria-label={t('dashboard.granularityLabel')}
+          >
             {GRANULARITIES.map((g) => (
               <button
                 key={g}
+                type="button"
                 role="tab"
                 aria-selected={granularity === g}
                 className={`granularity-tab ${granularity === g ? 'active' : ''}`}
-                onClick={() => setGranularity(g)}
+                onClick={() => onGranularityChange(g)}
               >
                 {granularityLabels[g]}
               </button>
             ))}
           </div>
 
-          {loading ? (
+          {trendStatus === 'loading' ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
               <div className="spinner" />
             </div>
-          ) : !hasData ? (
+          ) : trendStatus === 'error' ? (
+            <ReportErrorState
+              message={t('dashboard.error.title')}
+              detail={describeReportError(trendResult, t)}
+              retrying={trendLoading}
+              onRetry={() => void trendRefresh()}
+            />
+          ) : !hasTrendData ? (
             <div className="empty-state">
               <div className="empty-state-icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
@@ -283,84 +723,114 @@ export default function Dashboard({ config }: DashboardProps) {
             </div>
           ) : (
             <div>
-              {/* View switcher for the main chart area */}
-              <div className="chart-view-tabs">
+              <div
+                className="chart-view-tabs"
+                role="tablist"
+                aria-label={t('dashboard.chartViewLabel')}
+              >
                 <button
+                  type="button"
+                  role="tab"
+                  aria-selected={chartView === 'trend'}
                   className={`chart-view-tab ${chartView === 'trend' ? 'active' : ''}`}
-                  onClick={() => setChartView('trend')}
+                  onClick={() => onChartViewChange('trend')}
                 >
                   {t('dashboard.trend')}
                 </button>
                 <button
+                  type="button"
+                  role="tab"
+                  aria-selected={chartView === 'model'}
                   className={`chart-view-tab ${chartView === 'model' ? 'active' : ''}`}
-                  onClick={() => setChartView('model')}
+                  onClick={() => onChartViewChange('model')}
                 >
                   {t('dashboard.byModel')}
                 </button>
               </div>
 
-              {/* Main chart — expands to full width */}
               <div className="chart-main">
                 {chartView === 'trend' && (
                   <LineChart
                     entries={chartEntries}
                     height={360}
                     fromDate={sinceDate}
-                    toDate={toDate}
+                    toDate={today}
                     granularity={granularity}
+                    onSelectDate={trendSelectDate}
                   />
                 )}
                 {chartView === 'model' && (
                   <BarChart
                     entries={chartEntries}
                     height={360}
-                    title={t('chart.tokenUsageByModel', { granularity: granularityLabels[granularity] })}
+                    title={t('chart.tokenUsageByModel', {
+                      granularity: granularityLabels[granularity],
+                    })}
                     fromDate={sinceDate}
-                    toDate={toDate}
+                    toDate={today}
                     granularity={granularity}
+                    onSelectDate={trendSelectDate}
                   />
                 )}
               </div>
+              {granularity === 'daily' && (
+                <p className="chart-hint">{t('dashboard.clickDayHint')}</p>
+              )}
             </div>
           )}
         </div>
 
-        {/* Token Density Heat Map — independent card, fixed 12-month window */}
+        {/* Yearly activity heat map for the current agent (loaded on demand) */}
         <div className="card">
           <div className="card-header">
             <div className="card-title">{t('dashboard.heatmap.title')}</div>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              {heatmapLastUpdatedLabel && (
-                <span className="cache-timestamp">{t('common.updated', { time: heatmapLastUpdatedLabel })}</span>
+            <div className="card-header-actions">
+              {heatmapStatus === 'ready' && heatmapSuccessAt !== null && (
+                <span
+                  className="cache-timestamp"
+                  title={new Date(heatmapSuccessAt).toLocaleString(language)}
+                >
+                  {t('common.updated', {
+                    time: relativeTime(heatmapSuccessAt, language),
+                  })}
+                </span>
               )}
               <button
+                type="button"
                 className="btn btn-outline btn-sm"
-                onClick={refreshHeatmap}
+                onClick={() => void heatmapRefresh()}
                 disabled={heatmapLoading}
                 title={t('dashboard.heatmap.refresh')}
               >
                 {heatmapLoading ? (
-                  <span className="spinner" style={{ width: '14px', height: '14px', borderWidth: '2px' }} />
+                  <span
+                    className="spinner"
+                    style={{ width: '14px', height: '14px', borderWidth: '2px' }}
+                  />
                 ) : (
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ width: '14px', height: '14px' }}>
-                    <path d="M21 12a9 9 0 1 1-3-6.7" />
-                    <path d="M21 3v6h-6" />
-                  </svg>
+                  <RefreshIcon />
                 )}
                 {t('common.refresh')}
               </button>
-              <div style={{ textAlign: 'right', marginLeft: '8px' }}>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('dashboard.heatmap.last12Months')}</span>
-                <br />
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', opacity: 0.7 }}>{t('dashboard.heatmap.allAgents')}</span>
+              <div className="heatmap-meta">
+                <span>{t('dashboard.heatmap.last12Months')}</span>
+                <span>{t('dashboard.heatmap.scope', { agent: activeAgentName })}</span>
               </div>
             </div>
           </div>
-          {heatmapLoading ? (
+
+          {heatmapStatus === 'loading' ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
               <div className="spinner" />
             </div>
-          ) : !heatmapResult ? (
+          ) : heatmapStatus === 'error' ? (
+            <ReportErrorState
+              message={t('dashboard.error.title')}
+              detail={describeReportError(heatmapResult, t)}
+              retrying={heatmapLoading}
+              onRetry={() => void heatmapRefresh()}
+            />
+          ) : heatmapStatus === 'idle' ? (
             <div className="empty-state">
               <div className="empty-state-icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
@@ -373,9 +843,10 @@ export default function Dashboard({ config }: DashboardProps) {
               <h3>{t('dashboard.heatmap.loadTitle')}</h3>
               <p>{t('dashboard.heatmap.loadBody')}</p>
               <button
+                type="button"
                 className="btn btn-outline btn-sm"
                 style={{ marginTop: '12px' }}
-                onClick={refreshHeatmap}
+                onClick={() => void heatmapRefresh()}
               >
                 {t('common.loadData')}
               </button>
@@ -396,7 +867,8 @@ export default function Dashboard({ config }: DashboardProps) {
               entries={heatmapEntries}
               height={200}
               fromDate={heatmapSinceDate}
-              toDate={toDate}
+              toDate={today}
+              onSelectDate={openDayDetail}
             />
           )}
         </div>
@@ -407,16 +879,17 @@ export default function Dashboard({ config }: DashboardProps) {
             <div className="card-title">{t('dashboard.quickActions')}</div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-            <button className="btn btn-secondary" onClick={() => navigate('/reports')}>
+            <button type="button" className="btn btn-secondary" onClick={() => navigate('/reports')}>
               {t('dashboard.generateReport')}
             </button>
-            <button className="btn btn-secondary" onClick={() => navigate('/agents')}>
+            <button type="button" className="btn btn-secondary" onClick={() => navigate('/agents')}>
               {t('dashboard.manageAgents')}
             </button>
-            <button className="btn btn-secondary" onClick={() => navigate('/settings')}>
+            <button type="button" className="btn btn-secondary" onClick={() => navigate('/settings')}>
               {t('dashboard.configureApp')}
             </button>
             <button
+              type="button"
               className="btn btn-secondary"
               onClick={() => window.electronAPI.app.openExternal('https://ccusage.com/guide/getting-started')}
             >
@@ -425,6 +898,17 @@ export default function Dashboard({ config }: DashboardProps) {
           </div>
         </div>
       </div>
+
+      {selectedDayDetail && (
+        <DayDetailDialog detail={selectedDayDetail} onClose={closeDetail} />
+      )}
+      {selectedMonthDetail && (
+        <MonthDetailDialog
+          detail={selectedMonthDetail}
+          onClose={closeDetail}
+          onSelectDay={openDayDetail}
+        />
+      )}
     </>
   );
 }

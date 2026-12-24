@@ -33,6 +33,15 @@ const mockUpdateStatus: UpdateStatus = {
   error: undefined
 };
 
+function daysAgoDate(daysAgo: number): string {
+  const dt = new Date();
+  dt.setDate(dt.getDate() - daysAgo);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 const mockCliResult: CliExecutionResult = {
   success: true,
   stdout: JSON.stringify({
@@ -48,7 +57,7 @@ const mockCliResult: CliExecutionResult = {
     },
     daily: [
       {
-        date: '2026-08-01',
+        date: daysAgoDate(4),
         totalTokens: 45994,
         inputTokens: 25456,
         outputTokens: 20538,
@@ -63,7 +72,7 @@ const mockCliResult: CliExecutionResult = {
         modelsUsed: ['gpt-5.2-codex', 'gpt-5.1-codex', 'claude-sonnet-4-20250514'],
       },
       {
-        date: '2026-08-02',
+        date: daysAgoDate(3),
         totalTokens: 68250,
         inputTokens: 38250,
         outputTokens: 30000,
@@ -78,7 +87,7 @@ const mockCliResult: CliExecutionResult = {
         modelsUsed: ['gpt-5.2-codex', 'claude-sonnet-4-20250514', 'deepseek-reasoner'],
       },
       {
-        date: '2026-08-03',
+        date: daysAgoDate(2),
         totalTokens: 52180,
         inputTokens: 30180,
         outputTokens: 22000,
@@ -93,7 +102,7 @@ const mockCliResult: CliExecutionResult = {
         modelsUsed: ['gpt-5.2-codex', 'gpt-5.1-codex', 'kimi-k2.5'],
       },
       {
-        date: '2026-08-04',
+        date: daysAgoDate(1),
         totalTokens: 98720,
         inputTokens: 55720,
         outputTokens: 43000,
@@ -108,7 +117,7 @@ const mockCliResult: CliExecutionResult = {
         modelsUsed: ['gpt-5.2-codex', 'claude-sonnet-4-20250514', 'deepseek-reasoner'],
       },
       {
-        date: '2026-08-05',
+        date: daysAgoDate(0),
         totalTokens: 180807,
         inputTokens: 106850,
         outputTokens: 73957,

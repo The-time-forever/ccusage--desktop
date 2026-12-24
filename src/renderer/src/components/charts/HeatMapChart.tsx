@@ -14,6 +14,8 @@ interface HeatMapChartProps {
   fromDate?: string;
   /** Last day of the rendered window (YYYY-MM-DD). */
   toDate?: string;
+  /** Called with the clicked cell's date (YYYY-MM-DD). */
+  onSelectDate?: (date: string) => void;
 }
 
 // Terracotta gradient stops (low → high)
@@ -53,6 +55,7 @@ export default function HeatMapChart({
   height = 300,
   fromDate,
   toDate,
+  onSelectDate,
 }: HeatMapChartProps) {
   const { language, t } = useI18n();
   const dayLabels = useMemo(() => getWeekdayLabels(language), [language]);
@@ -227,6 +230,7 @@ export default function HeatMapChart({
                 const x = offset * COL_WIDTH;
                 const y = MONTH_LABEL_HEIGHT + TOP_PADDING + row * COL_WIDTH;
                 const fill = val > 0 ? colorFor(val, maxValue) : COLOR_STOPS[0];
+                const clickable = Boolean(cell && onSelectDate);
 
                 return (
                   <g key={`cell-${col}-${row}`}>
@@ -240,6 +244,25 @@ export default function HeatMapChart({
                       fill={fill}
                       stroke="var(--bg-elevated)"
                       strokeWidth={1}
+                      role={clickable ? 'button' : undefined}
+                      tabIndex={clickable ? 0 : undefined}
+                      aria-label={
+                        clickable && cell
+                          ? `${cell.date}: ${formatNumber(cell.value)} ${t('chart.tokensUnit')}`
+                          : undefined
+                      }
+                      style={clickable ? { cursor: 'pointer' } : undefined}
+                      onClick={clickable ? () => cell && onSelectDate?.(cell.date) : undefined}
+                      onKeyDown={
+                        clickable
+                          ? (event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                if (cell) onSelectDate?.(cell.date);
+                              }
+                            }
+                          : undefined
+                      }
                     />
                   </g>
                 );
@@ -252,20 +275,21 @@ export default function HeatMapChart({
                 position: 'absolute',
                 left: Math.max(0, Math.min(tooltip.x + 12, svgWidth - 150)),
                 top: tooltip.y + 12 > svgHeight - 60 ? tooltip.y - 64 : tooltip.y + 12,
-                backgroundColor: '#FFFFFF',
+                backgroundColor: 'var(--bg-elevated)',
+                border: '1px solid var(--border-color)',
                 borderRadius: 10,
                 padding: '8px 12px',
-                boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+                boxShadow: 'var(--shadow-md)',
                 pointerEvents: 'none',
                 zIndex: 10,
                 fontFamily: 'var(--font-family)',
                 minWidth: 120,
               }}
             >
-              <div style={{ fontSize: 11, color: '#9B9690', marginBottom: 4 }}>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
                 {tooltip.date}
               </div>
-              <div style={{ fontSize: 13, color: '#2D2A26', fontWeight: 600 }}>
+              <div style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 600 }}>
                 <span style={{ fontFamily: 'var(--font-numeric)', fontVariantNumeric: 'tabular-nums lining-nums' }}>
                   {formatNumber(tooltip.value)}
                 </span>{' '}

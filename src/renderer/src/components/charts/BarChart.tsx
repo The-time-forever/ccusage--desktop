@@ -17,6 +17,8 @@ interface BarChartProps {
   fromDate?: string;
   toDate?: string;
   granularity?: Granularity;
+  /** Called with the clicked category date (YYYY-MM-DD). */
+  onSelectDate?: (date: string) => void;
 }
 
 // Low-saturation warm/neutral palette
@@ -34,11 +36,22 @@ export default function BarChart({
   fromDate,
   toDate,
   granularity = 'daily',
+  onSelectDate,
 }: BarChartProps) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
   const displayTitle = title ?? t('chart.dailyTokenUsageByModel');
   const otherLabel = t('chart.other');
+  const onEvents = useMemo(() => {
+    if (!onSelectDate) return undefined;
+    return {
+      click: (params: { name?: unknown }) => {
+        if (typeof params?.name === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.name)) {
+          onSelectDate(params.name);
+        }
+      },
+    };
+  }, [onSelectDate]);
 
   const fullRange = useMemo(
     () => (fromDate && toDate ? generateDateRange(fromDate, toDate, granularity) : undefined),
@@ -254,6 +267,7 @@ export default function BarChart({
       {/* Chart */}
       <ReactECharts
         option={option}
+        onEvents={onEvents}
         style={{ height, width: '100%' }}
         opts={{ renderer: 'canvas' }}
       />

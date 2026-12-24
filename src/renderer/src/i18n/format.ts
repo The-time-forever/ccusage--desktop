@@ -29,3 +29,12 @@ export function getMonthShortLabels(language: Language): string[] {
 export function formatMonthYear(language: Language, year: number, month: number): string {
   return formatter(language, { year: 'numeric', month: 'long' }).format(new Date(year, month, 1));
 }
+
+/** Localized "Dec 24, 2026" / "2026年12月24日" for an ISO date (YYYY-MM-DD). */
+export function formatDisplayDate(language: Language, isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  return formatter(language, { year: 'numeric', month: 'short', day: 'numeric' }).format(
+    new Date(y, m - 1, d)
+  );
+}

@@ -16,6 +16,8 @@ interface LineChartProps {
   fromDate?: string;
   toDate?: string;
   granularity?: Granularity;
+  /** Called with the clicked category date (YYYY-MM-DD). */
+  onSelectDate?: (date: string) => void;
 }
 
 export default function LineChart({
@@ -24,8 +26,19 @@ export default function LineChart({
   fromDate,
   toDate,
   granularity = 'daily',
+  onSelectDate,
 }: LineChartProps) {
   const { t } = useI18n();
+  const onEvents = useMemo(() => {
+    if (!onSelectDate) return undefined;
+    return {
+      click: (params: { name?: unknown }) => {
+        if (typeof params?.name === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.name)) {
+          onSelectDate(params.name);
+        }
+      },
+    };
+  }, [onSelectDate]);
   const option = useMemo(() => {
     // Build the full date range so the x-axis never has gaps — days without
     // data still appear as 0, preserving the true rhythm of usage.
@@ -186,6 +199,7 @@ export default function LineChart({
   return (
     <ReactECharts
       option={option}
+      onEvents={onEvents}
       style={{ height, width: '100%' }}
       opts={{ renderer: 'canvas' }}
     />
