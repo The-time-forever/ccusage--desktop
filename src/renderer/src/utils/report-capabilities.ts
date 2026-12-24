@@ -11,6 +11,11 @@ export function reportCapabilityKey(
   return `${agent ?? ''}|${period}`;
 }
 
+/**
+ * Return the cached capability for exactly `[agent, period]`. Never aliases a
+ * capability returned for one requested period (whose `period` may be a
+ * fallback default when the requested period is unsupported) onto another key.
+ */
 export function getCachedReportCapabilities(
   agent: string | undefined,
   period: ReportPeriod | string
@@ -20,8 +25,9 @@ export function getCachedReportCapabilities(
 
 /**
  * Ask the main process for the command capabilities of `[agent] [period]`.
- * Results (including the conservative fallback) are cached per agent/period so
- * switching controls back and forth does not re-query the CLI help.
+ * Results (including the conservative fallback) are cached per requested
+ * agent/period so switching controls back and forth does not re-query the CLI
+ * help. Requests for the same key are deduplicated while in flight.
  */
 export function loadReportCapabilities(
   agent: string | undefined,
@@ -39,15 +45,6 @@ export function loadReportCapabilities(
     .catch(() => createFallbackReportCapabilities(agent, period))
     .then((capabilities) => {
       capabilityCache.set(key, capabilities);
-      const effectiveKey = reportCapabilityKey(agent, capabilities.period);
-      if (!capabilityCache.has(effectiveKey)) {
-        capabilityCache.set(
-          effectiveKey,
-          capabilities.period === period
-            ? capabilities
-            : { ...capabilities, periodSupported: true }
-        );
-      }
       return capabilities;
     })
     .finally(() => {

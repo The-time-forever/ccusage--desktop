@@ -3,10 +3,16 @@ import { useSearchParams } from 'react-router-dom';
 import type {
   AppConfig,
   ReportCapabilities,
-  ReportOptions,
   ReportPeriod,
 } from '@shared/types';
 import { AVAILABLE_AGENTS, ALL_AGENTS, isReportPeriod } from '@shared/constants';
+import {
+  applyReportAgentChange,
+  applyReportPeriodChange,
+  buildReportUrlParams,
+  getReportCapabilitiesStatus,
+  resolveReportRequest,
+} from '@shared/report-request';
 import {
   parseReportJson,
   formatCost,
@@ -119,6 +125,7 @@ export default function Reports(_props: ReportsProps) {
   const capabilities =
     cachedCapabilities ??
     (resolvedCapabilities?.key === capabilityRequestKey ? resolvedCapabilities.data : null);
+  const capabilitiesStatus = getReportCapabilitiesStatus(capabilities);
 
   useEffect(() => {
     if (cachedCapabilities) return;
@@ -132,65 +139,53 @@ export default function Reports(_props: ReportsProps) {
     };
   }, [agentParam, period, capabilityRequestKey, cachedCapabilities]);
 
+  // Keep local filters aligned with the loaded capability set: switch to the
+  // command's safe default period when the requested one is unsupported, and
+  // clear filters the command advertises as unavailable.
   useEffect(() => {
     if (!capabilities) return;
-    const targetPeriod = capabilities.periodSupported ? period : capabilities.period;
-    if (targetPeriod !== period) setPeriod(targetPeriod);
+    if (!capabilities.periodSupported && capabilities.period !== period) {
+      setPeriod(capabilities.period);
+    }
     if (!capabilities.options.project) setProject((previous) => (previous ? '' : previous));
     if (!capabilities.options.since) setSince((previous) => (previous ? '' : previous));
     if (!capabilities.options.until) setUntil((previous) => (previous ? '' : previous));
   }, [capabilities, period]);
 
-  // Keep the URL canonical once capabilities are confirmed: drop unsupported
-  // period/project/since/until values so invalid params never linger.
+  // Single source of truth for the sanitized request. Null while capabilities
+  // are pending or the requested period is unsupported.
+  const request = useMemo(
+    () =>
+      resolveReportRequest({
+        agent,
+        period,
+        since,
+        until,
+        project,
+        asJson,
+        capabilities,
+      }),
+    [agent, period, since, until, project, asJson, capabilities]
+  );
+
+  // Canonicalize the URL once capabilities arrive (resolved or fallback) so
+  // unsupported/stale period, project, since or until values never linger.
   useEffect(() => {
-    if (!capabilities || !capabilities.periodSupported) return;
-    const params: Record<string, string> = { agent, period };
-    if (since && capabilities.options.since) params.since = since;
-    if (until && capabilities.options.until) params.until = until;
-    if (project && capabilities.options.project) params.project = project;
+    if (!request) return;
+    const params = buildReportUrlParams(agent, request);
     const next = new URLSearchParams(params).toString();
     if (searchParams.toString() !== next) {
       setSearchParams(params, { replace: true });
     }
-  }, [capabilities, agent, period, since, until, project, searchParams, setSearchParams]);
-
-  const effectivePeriod: ReportPeriod = capabilities?.period ?? period;
-  const projectSupported = capabilities?.options.project === true;
-  const sinceSupported = capabilities?.options.since !== false;
-  const untilSupported = capabilities?.options.until !== false;
-  const jsonSupported = capabilities?.options.json !== false;
-
-  const reportOptions = useMemo<ReportOptions>(
-    () => ({
-      agent: agent === ALL_AGENTS ? undefined : agent,
-      period: effectivePeriod,
-      since: since && sinceSupported ? since : undefined,
-      until: until && untilSupported ? until : undefined,
-      project: project && projectSupported ? project : undefined,
-      json: asJson && jsonSupported,
-    }),
-    [
-      agent,
-      effectivePeriod,
-      since,
-      sinceSupported,
-      until,
-      untilSupported,
-      project,
-      projectSupported,
-      asJson,
-      jsonSupported,
-    ]
-  );
+  }, [request, agent, searchParams, setSearchParams]);
 
   // Reports page never auto-fetches: data is only read when the user clicks
-  // "Generate Report" (which calls refresh). Fresh cached successes are reused
-  // instantly; failures are exposed via `error` and never cached.
+  // "Generate Report" (which calls refresh). Passing null while the request is
+  // unavailable disables the query and clears any previous agent's result/error.
   const { result, error, loading, lastUpdatedLabel, refresh } = useCachedReport(
-    reportOptions,
+    request?.options ?? null,
     false,
-    reportOptions.json ? isJsonReportResult : undefined
+    request?.options.json ? isJsonReportResult : undefined
   );
   // Preserve the previous failure/output view: before a success, the failure
   // result stands in for `result` in the command result/output card.
@@ -229,65 +224,49 @@ export default function Reports(_props: ReportsProps) {
   }, [agentDiscoveryParsed]);
 
   const updateUrlParams = useCallback(() => {
-    const params: Record<string, string> = {
-      agent,
-      period: capabilities?.period ?? effectivePeriod,
-    };
-    if (since && sinceSupported) params.since = since;
-    if (until && untilSupported) params.until = until;
-    if (project && projectSupported) params.project = project;
-    setSearchParams(params);
-  }, [
-    agent,
-    capabilities,
-    effectivePeriod,
-    since,
-    sinceSupported,
-    until,
-    untilSupported,
-    project,
-    projectSupported,
-    setSearchParams,
-  ]);
+    if (!request) return;
+    setSearchParams(buildReportUrlParams(agent, request));
+  }, [agent, request, setSearchParams]);
 
   const runReport = useCallback(() => {
-    if (!capabilities || !capabilities.periodSupported) return;
+    if (!request) return;
     updateUrlParams();
     refresh();
-    if (!asJson || !jsonSupported) {
+    if (!request.options.json) {
       setActiveTab('output');
-    } else if (effectivePeriod === 'session' || effectivePeriod === 'blocks') {
+    } else if (request.effectivePeriod === 'session' || request.effectivePeriod === 'blocks') {
       setActiveTab('table');
     } else {
       setActiveTab('charts');
     }
-  }, [
-    capabilities,
-    updateUrlParams,
-    refresh,
-    asJson,
-    jsonSupported,
-    effectivePeriod,
-  ]);
+  }, [request, updateUrlParams, refresh]);
 
   const handleAgentChange = (nextAgent: string) => {
-    setAgent(nextAgent);
-    setProject('');
+    const next = applyReportAgentChange(
+      { agent, period, since, until, project },
+      nextAgent
+    );
+    setAgent(next.agent);
+    setPeriod(next.period);
+    setProject(next.project);
     setSortState(null);
-    const params: Record<string, string> = { agent: nextAgent, period };
-    if (since) params.since = since;
-    if (until) params.until = until;
-    setSearchParams(params, { replace: true });
   };
 
   const handlePeriodChange = (nextPeriod: ReportPeriod) => {
-    setPeriod(nextPeriod);
-    setSortState(null);
     const cached = getCachedReportCapabilities(agentParam, nextPeriod);
-    if (cached && !cached.options.project) {
-      setProject('');
-    }
+    const next = applyReportPeriodChange(
+      { agent, period, since, until, project },
+      nextPeriod,
+      cached
+    );
+    setPeriod(next.period);
+    setProject(next.project);
+    setSortState(null);
   };
+
+  // Result-derived views only exist while `request` is non-null; `period` is a
+  // render-time placeholder for pending states (the query hook is disabled).
+  const effectivePeriod = request?.effectivePeriod ?? period;
 
   const parsed = useMemo(() => {
     if (!result?.success || !result.stdout) return null;
@@ -382,27 +361,17 @@ export default function Reports(_props: ReportsProps) {
     }
   };
 
-  const getCommand = (): string => {
-    const parts = ['ccusage'];
-    if (agent && agent !== ALL_AGENTS) parts.push(agent);
-    parts.push(effectivePeriod);
-    if (since && sinceSupported) parts.push('--since', since);
-    if (until && untilSupported) parts.push('--until', until);
-    if (project && projectSupported) parts.push('--project', project);
-    if (asJson && jsonSupported) parts.push('--json');
-    return parts.join(' ');
-  };
-
   const exportOutput = async () => {
-    if (!displayResult) return;
-    const content = asJson
+    if (!displayResult || !request) return;
+    const jsonOutput = request.options.json === true;
+    const content = jsonOutput
       ? displayResult.stdout
-      : `${getCommand()}\n\n${displayResult.stdout}\n\n${displayResult.stderr}`;
-    const ext = asJson ? 'json' : 'txt';
-    const agentLabel = agent === ALL_AGENTS ? 'all-agents' : agent;
+      : `${request.command}\n\n${displayResult.stdout}\n\n${displayResult.stderr}`;
+    const ext = jsonOutput ? 'json' : 'txt';
+    const agentLabel = request.options.agent ?? 'all-agents';
     try {
       const dialogResult = await window.electronAPI.app.chooseSavePath({
-        defaultPath: `ccusage-${agentLabel}-${effectivePeriod}-${Date.now()}.${ext}`,
+        defaultPath: `ccusage-${agentLabel}-${request.effectivePeriod}-${Date.now()}.${ext}`,
         filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
       });
       if (!dialogResult.canceled && dialogResult.filePath) {
@@ -417,12 +386,12 @@ export default function Reports(_props: ReportsProps) {
   };
 
   const exportCsv = async () => {
-    if (!table || sortedRows.length === 0) return;
+    if (!table || sortedRows.length === 0 || !request) return;
     const content = buildReportCsv(table.columns, sortedRows);
-    const agentLabel = agent === ALL_AGENTS ? 'all-agents' : agent;
+    const agentLabel = request.options.agent ?? 'all-agents';
     try {
       const dialogResult = await window.electronAPI.app.chooseSavePath({
-        defaultPath: `ccusage-${agentLabel}-${effectivePeriod}-${Date.now()}.csv`,
+        defaultPath: `ccusage-${agentLabel}-${request.effectivePeriod}-${Date.now()}.csv`,
         filters: [{ name: 'CSV', extensions: ['csv'] }],
       });
       if (!dialogResult.canceled && dialogResult.filePath) {
@@ -482,9 +451,10 @@ export default function Reports(_props: ReportsProps) {
   ): string =>
     typeof value === 'number' && Number.isFinite(value) ? formatter(value) : missing;
 
+  const jsonEnabled = request?.options.json === true;
   const showSummary =
     (activeTab === 'charts' || activeTab === 'table') &&
-    asJson &&
+    jsonEnabled &&
     !!result?.success &&
     !!parsed &&
     hasReportData &&
@@ -523,7 +493,7 @@ export default function Reports(_props: ReportsProps) {
                 formatLabel={periodLabel}
               />
             </div>
-            {sinceSupported && (
+            {(capabilities?.options.since ?? true) && (
               <div className="form-group">
                 <label className="form-label">{t('reports.since')}</label>
                 <DatePicker
@@ -533,7 +503,7 @@ export default function Reports(_props: ReportsProps) {
                 />
               </div>
             )}
-            {untilSupported && (
+            {(capabilities?.options.until ?? true) && (
               <div className="form-group">
                 <label className="form-label">{t('reports.until')}</label>
                 <DatePicker
@@ -547,7 +517,7 @@ export default function Reports(_props: ReportsProps) {
           </div>
 
           <div className="report-options-second-row">
-            {projectSupported && (
+            {capabilities?.options.project === true && (
               <div className="form-group" style={{ flex: '1 1 60%' }}>
                 <label className="form-label">{t('reports.projectFilter')}</label>
                 <input
@@ -561,7 +531,7 @@ export default function Reports(_props: ReportsProps) {
             )}
             <div
               className="form-group json-toggle-group"
-              style={{ flex: projectSupported ? '0 0 40%' : '1 1 auto' }}
+              style={{ flex: capabilities?.options.project === true ? '0 0 40%' : '1 1 auto' }}
             >
               <div className="json-toggle-row">
                 <div className="json-toggle-info">
@@ -571,7 +541,7 @@ export default function Reports(_props: ReportsProps) {
                   <input
                     type="checkbox"
                     checked={asJson}
-                    disabled={!jsonSupported}
+                    disabled={!request?.jsonSupported}
                     onChange={(e) => setAsJson(e.target.checked)}
                   />
                   <span className="toggle-slider" />
@@ -580,7 +550,10 @@ export default function Reports(_props: ReportsProps) {
             </div>
           </div>
 
-          {capabilities && !capabilities.resolved && (
+          {capabilitiesStatus === 'pending' && (
+            <p className="form-help" role="status">{t('reports.capabilitiesLoading')}</p>
+          )}
+          {capabilitiesStatus === 'fallback' && (
             <p className="form-help">{t('reports.capabilitiesFallbackHint')}</p>
           )}
 
@@ -588,7 +561,7 @@ export default function Reports(_props: ReportsProps) {
             <button
               className="btn btn-primary"
               onClick={runReport}
-              disabled={loading || !capabilities || !capabilities.periodSupported}
+              disabled={loading || !request}
             >
               {loading ? (
                 <>
@@ -599,13 +572,17 @@ export default function Reports(_props: ReportsProps) {
                 t('reports.generate')
               )}
             </button>
-            <button className="btn btn-secondary" onClick={exportOutput} disabled={!displayResult}>
+            <button
+              className="btn btn-secondary"
+              onClick={exportOutput}
+              disabled={!displayResult || !request}
+            >
               {t('reports.exportOutput')}
             </button>
             <button
               className="btn btn-secondary"
               onClick={exportCsv}
-              disabled={!table || sortedRows.length === 0}
+              disabled={!table || sortedRows.length === 0 || !request}
             >
               {t('reports.exportCsv')}
             </button>
@@ -653,17 +630,17 @@ export default function Reports(_props: ReportsProps) {
             </div>
 
             <div className="tabs">
-              {asJson && result?.success && (
+              {jsonEnabled && result?.success && (
                 <button className={`tab-item ${activeTab === 'charts' ? 'active' : ''}`} onClick={() => setActiveTab('charts')}>
                   {t('reports.charts')}
                 </button>
               )}
-              {asJson && result?.success && (
+              {jsonEnabled && result?.success && (
                 <button className={`tab-item ${activeTab === 'table' ? 'active' : ''}`} onClick={() => setActiveTab('table')}>
                   {t('reports.table')}
                 </button>
               )}
-              {asJson && result?.success && (
+              {jsonEnabled && result?.success && (
                 <button className={`tab-item ${activeTab === 'json' ? 'active' : ''}`} onClick={() => setActiveTab('json')}>
                   {t('reports.jsonView')}
                 </button>
@@ -704,7 +681,7 @@ export default function Reports(_props: ReportsProps) {
             )}
 
             {activeTab === 'charts' && (
-              !asJson || !result?.success ? (
+              !jsonEnabled || !result?.success ? (
                 <div className="empty-state">
                   <EmptyChartIcon />
                   <h3>{t('reports.noChart.title')}</h3>
@@ -771,6 +748,7 @@ export default function Reports(_props: ReportsProps) {
                         entries={chartEntries}
                         height={320}
                         granularity={chartGranularity}
+                        metric="both"
                       />
                     </div>
                   )}
@@ -779,7 +757,7 @@ export default function Reports(_props: ReportsProps) {
             )}
 
             {activeTab === 'table' && (
-              !asJson || !result?.success ? (
+              !jsonEnabled || !result?.success ? (
                 <div className="empty-state">
                   <EmptyChartIcon />
                   <h3>{t('reports.tableEmpty.title')}</h3>
@@ -870,7 +848,7 @@ export default function Reports(_props: ReportsProps) {
               )
             )}
 
-            {activeTab === 'json' && asJson && result?.success && (
+            {activeTab === 'json' && jsonEnabled && result?.success && (
               <pre className="terminal-output">
                 {(() => {
                   try {
@@ -895,12 +873,14 @@ export default function Reports(_props: ReportsProps) {
                 <div className="form-help" style={{ marginBottom: '8px' }}>
                   {t('reports.copyPrompt')}
                 </div>
-                <pre className="terminal-output">{getCommand()}</pre>
+                <pre className="terminal-output">{request?.command ?? ''}</pre>
                 <button
                   className="btn btn-secondary btn-sm"
                   style={{ marginTop: '10px' }}
+                  disabled={!request}
                   onClick={async () => {
-                    const ok = await copyToClipboard(getCommand());
+                    if (!request) return;
+                    const ok = await copyToClipboard(request.command);
                     if (!ok) alert(t('reports.copyFailed'));
                   }}
                 >

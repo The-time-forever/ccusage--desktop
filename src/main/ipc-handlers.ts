@@ -18,7 +18,7 @@ import {
   UpdateStatus
 } from '../shared/types';
 import { AVAILABLE_AGENTS, isReportPeriod } from '../shared/constants';
-import { isValidReportAgentName } from './cli-bridge';
+import { isValidReportAgentName } from './report-help';
 
 const REPORT_DATE_PATTERN = /^(?:\d{4}-\d{2}-\d{2}|\d{8})$/;
 

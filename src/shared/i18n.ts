@@ -225,6 +225,7 @@ const en = {
   'reports.sortBy': 'Sort by {column}',
   'reports.sortAscending': 'Sorted ascending',
   'reports.sortDescending': 'Sorted descending',
+  'reports.capabilitiesLoading': 'Resolving the options supported by this command…',
   'reports.capabilitiesFallbackHint':
     'Could not confirm this command’s options; showing a conservative set of filters.',
   'reports.yes': 'Yes',
@@ -627,6 +628,7 @@ const zhCN: Record<TranslationKey, string> = {
   'reports.sortBy': '按 {column} 排序',
   'reports.sortAscending': '当前升序',
   'reports.sortDescending': '当前降序',
+  'reports.capabilitiesLoading': '正在解析该命令支持的选项…',
   'reports.capabilitiesFallbackHint': '无法确认该命令支持的选项，已使用保守的筛选范围。',
   'reports.yes': '是',
   'reports.no': '否',
