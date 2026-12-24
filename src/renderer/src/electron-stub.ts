@@ -4,8 +4,19 @@
  * Provides mock data so the UI is navigable for development.
  */
 import type { ElectronAPI } from '@shared/global';
-import { DEFAULT_CONFIG, AVAILABLE_AGENTS } from '@shared/constants';
-import type { AppConfig, CliExecutionResult, SystemInfo, UpdateStatus } from '@shared/types';
+import {
+  DEFAULT_CONFIG,
+  AVAILABLE_AGENTS,
+  createFallbackReportCapabilities
+} from '@shared/constants';
+import type {
+  AppConfig,
+  CliExecutionResult,
+  ReportCapabilities,
+  ReportPeriod,
+  SystemInfo,
+  UpdateStatus
+} from '@shared/types';
 
 const noop = () => {};
 const noopAsync = async () => undefined;
@@ -147,7 +158,41 @@ const stub: ElectronAPI = {
     generateReport: async () => mockCliResult,
     getVersion: async () => '20.1.3',
     getBinaryPath: async () => '(browser preview)',
-    getAvailableAgents: async () => [...AVAILABLE_AGENTS]
+    getAvailableAgents: async () => [...AVAILABLE_AGENTS],
+    getReportCapabilities: async (
+      agent?: string,
+      period?: ReportPeriod
+    ): Promise<ReportCapabilities> => {
+      const periods: ReportPeriod[] =
+        agent === 'codex'
+          ? ['daily', 'weekly', 'monthly', 'session']
+          : ['daily', 'weekly', 'monthly', 'session', 'blocks'];
+      const periodSupported = period === undefined || periods.includes(period);
+      const effectivePeriod: ReportPeriod = period && periodSupported ? period : 'daily';
+      if (!periodSupported && period !== undefined) {
+        const fallback = createFallbackReportCapabilities(agent, period);
+        return { ...fallback, periods, resolved: true };
+      }
+      const projectSupported =
+        agent === 'claude' ||
+        (!agent && (effectivePeriod === 'session' || effectivePeriod === 'blocks'));
+      return {
+        agent,
+        periods,
+        period: effectivePeriod,
+        periodSupported: true,
+        options: {
+          json: true,
+          since: true,
+          until: true,
+          project: projectSupported,
+          flags: projectSupported
+            ? ['json', 'since', 'until', 'project']
+            : ['json', 'since', 'until']
+        },
+        resolved: true
+      };
+    }
   },
   app: {
     getConfig: async () => currentConfig,

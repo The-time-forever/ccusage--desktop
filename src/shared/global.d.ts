@@ -1,5 +1,13 @@
 import type { IpcRendererEvent } from 'electron';
-import type { AppConfig, CliExecutionResult, ReportOptions, SystemInfo, UpdateStatus } from './types';
+import type {
+  AppConfig,
+  CliExecutionResult,
+  ReportCapabilities,
+  ReportOptions,
+  ReportPeriod,
+  SystemInfo,
+  UpdateStatus
+} from './types';
 
 type Listener<T = unknown> = (event: IpcRendererEvent, data: T) => void;
 
@@ -10,6 +18,10 @@ export interface ElectronAPI {
     getVersion: () => Promise<string>;
     getBinaryPath: () => Promise<string>;
     getAvailableAgents: () => Promise<string[]>;
+    getReportCapabilities: (
+      agent?: string,
+      period?: ReportPeriod
+    ) => Promise<ReportCapabilities>;
   };
   app: {
     getConfig: () => Promise<AppConfig>;

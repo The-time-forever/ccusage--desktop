@@ -3,7 +3,20 @@ import { app } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
-import { CliExecutionResult, ReportOptions } from '../shared/types';
+import {
+  CliExecutionResult,
+  ReportCapabilities,
+  ReportOptionSupport,
+  ReportOptions,
+  ReportPeriod
+} from '../shared/types';
+import {
+  AVAILABLE_AGENTS,
+  FALLBACK_REPORT_PERIODS,
+  REPORT_PERIOD_VALUES,
+  createFallbackReportCapabilities,
+  isReportPeriod
+} from '../shared/constants';
 
 /**
  * Kernel provenance, written by scripts/stage-kernel.mjs next to the binary.
@@ -58,14 +71,99 @@ export function parseSupportedAgents(helpText: string): string[] {
   return agents;
 }
 
+const AGENT_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+
+/** Validate a renderer-supplied agent adapter name before using it as an argument. */
+export function isValidReportAgentName(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value !== 'all' &&
+    AGENT_NAME_PATTERN.test(value) &&
+    !NON_AGENT_COMMANDS.has(value)
+  );
+}
+
+/**
+ * Parse the COMMANDS block of a help screen. Used for both the top-level help
+ * (no agent) and `<agent> --help` to discover the report periods a command
+ * actually exposes instead of assuming every agent supports every period.
+ */
+export function parseHelpCommands(helpText: string): string[] {
+  const lines = helpText.split(/\r?\n/);
+  const start = lines.findIndex((line) => line.trim() === 'COMMANDS:');
+  if (start === -1) return [];
+
+  const commands: string[] = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) break;
+    const match = line.match(/^\s{2,}([a-z][a-z0-9-]*)\s{2,}(.+)$/i);
+    if (!match) continue;
+    commands.push(match[1].toLowerCase());
+  }
+  return commands;
+}
+
+/** Report periods (daily/weekly/monthly/session/blocks) present in a COMMANDS block. */
+export function parseReportPeriodsFromHelp(helpText: string): ReportPeriod[] {
+  const commands = new Set(parseHelpCommands(helpText));
+  return REPORT_PERIOD_VALUES.filter((period) => commands.has(period));
+}
+
+/**
+ * Parse long option names from the OPTIONS block of a command help screen.
+ * Handles both `-x, --long` and standalone `--long` lines (e.g. `--no-offline`).
+ */
+export function parseHelpOptionFlags(helpText: string): string[] {
+  const lines = helpText.split(/\r?\n/);
+  const start = lines.findIndex((line) => line.trim() === 'OPTIONS:');
+  if (start === -1) return [];
+
+  const flags = new Set<string>();
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) {
+      if (flags.size > 0) break;
+      continue;
+    }
+    const match = line.match(/^\s+(?:-\w,\s+)?--([a-z][a-z0-9-]*)\b/);
+    if (match) flags.add(match[1]);
+  }
+  return [...flags];
+}
+
+function optionSupportFromFlags(flags: string[]): ReportOptionSupport {
+  return {
+    json: flags.includes('json'),
+    since: flags.includes('since'),
+    until: flags.includes('until'),
+    project: flags.includes('project'),
+    flags
+  };
+}
+
 export class CliBridge {
   private binaryPath: string;
   private isDev: boolean;
   private supportedAgents: string[] | null = null;
+  private reportPeriodsCache = new Map<
+    string,
+    { periods: ReportPeriod[]; resolved: boolean }
+  >();
+  private reportOptionsCache = new Map<
+    string,
+    { options: ReportOptionSupport; resolved: boolean }
+  >();
 
   constructor() {
     this.isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
     this.binaryPath = this.resolveBinaryPath();
+  }
+
+  private clearCapabilityCaches(): void {
+    this.supportedAgents = null;
+    this.reportPeriodsCache.clear();
+    this.reportOptionsCache.clear();
   }
 
   /**
@@ -123,14 +221,14 @@ export class CliBridge {
   public setCustomBinaryPath(customPath: string): void {
     if (fs.existsSync(customPath)) {
       this.binaryPath = customPath;
-      this.supportedAgents = null;
+      this.clearCapabilityCaches();
     }
   }
 
   /** Fall back to the staged/installed binary after clearing the override. */
   public clearCustomBinaryPath(): void {
     this.binaryPath = this.resolveBinaryPath();
-    this.supportedAgents = null;
+    this.clearCapabilityCaches();
   }
 
   public getBinaryPath(): string {
@@ -220,24 +318,57 @@ export class CliBridge {
   }
 
   public async generateReport(options: ReportOptions): Promise<CliExecutionResult> {
-    const args: string[] = [];
+    if (options.agent !== undefined && !isValidReportAgentName(options.agent)) {
+      return {
+        success: false,
+        stdout: '',
+        stderr: 'Invalid agent option.',
+        exitCode: 1,
+        durationMs: 0
+      };
+    }
+    if (options.period !== undefined && !isReportPeriod(options.period)) {
+      return {
+        success: false,
+        stdout: '',
+        stderr: 'Invalid report period.',
+        exitCode: 1,
+        durationMs: 0
+      };
+    }
 
+    let capabilities: ReportCapabilities;
+    try {
+      capabilities = await this.getReportCapabilities(options.agent, options.period);
+    } catch (err) {
+      return {
+        success: false,
+        stdout: '',
+        stderr: err instanceof Error ? err.message : String(err),
+        exitCode: 1,
+        durationMs: 0
+      };
+    }
+
+    // Server-side defense: never forward a flag the command's help does not
+    // advertise. This keeps direct/stale calls from producing "Unknown option".
+    const args: string[] = [];
     if (options.agent) {
       args.push(options.agent);
     }
     if (options.period) {
-      args.push(options.period);
+      args.push(capabilities.period);
     }
-    if (options.since) {
+    if (options.since && capabilities.options.since) {
       args.push('--since', options.since);
     }
-    if (options.until) {
+    if (options.until && capabilities.options.until) {
       args.push('--until', options.until);
     }
-    if (options.project) {
+    if (options.project && capabilities.options.project) {
       args.push('--project', options.project);
     }
-    if (options.json) {
+    if (options.json && capabilities.options.json) {
       args.push('--json');
     }
 
@@ -263,10 +394,83 @@ export class CliBridge {
     if (!result.success) return [];
 
     const agents = parseSupportedAgents(result.stdout);
-    if (agents.length > 0) {
-      this.supportedAgents = agents;
-    }
+    this.supportedAgents = agents;
     return agents;
+  }
+
+  /**
+   * Discover the report periods and optional flags of `ccusage [agent]
+   * [period]` from the pinned binary's own help output. Results are cached per
+   * agent/period so switching controls does not spawn a process each time.
+   */
+  public async getReportCapabilities(
+    agent?: string,
+    period?: string
+  ): Promise<ReportCapabilities> {
+    if (agent !== undefined && !isValidReportAgentName(agent)) {
+      throw new Error('Invalid agent parameter.');
+    }
+    if (period !== undefined && !isReportPeriod(period)) {
+      throw new Error('Invalid period parameter.');
+    }
+
+    if (agent) {
+      const supported = await this.getSupportedAgents();
+      const known =
+        supported.length > 0
+          ? supported.includes(agent)
+          : (AVAILABLE_AGENTS as readonly string[]).includes(agent);
+      if (!known) {
+        throw new Error(`Unsupported agent: ${agent}`);
+      }
+    }
+
+    const agentKey = agent ?? '';
+    let periodInfo = this.reportPeriodsCache.get(agentKey);
+    if (!periodInfo) {
+      const help = await this.execute(agent ? [agent, '--help'] : ['--help']);
+      const parsedPeriods = help.success ? parseReportPeriodsFromHelp(help.stdout) : [];
+      if (parsedPeriods.length > 0) {
+        periodInfo = { periods: parsedPeriods, resolved: true };
+      } else {
+        periodInfo = { periods: [...FALLBACK_REPORT_PERIODS], resolved: false };
+      }
+      this.reportPeriodsCache.set(agentKey, periodInfo);
+    }
+
+    const defaultPeriod: ReportPeriod = periodInfo.periods.includes('daily')
+      ? 'daily'
+      : (periodInfo.periods[0] ?? 'daily');
+    const periodSupported = period === undefined || periodInfo.periods.includes(period);
+    const effectivePeriod: ReportPeriod =
+      period !== undefined && periodSupported ? period : defaultPeriod;
+
+    const optionKey = `${agentKey}:${effectivePeriod}`;
+    let optionInfo = this.reportOptionsCache.get(optionKey);
+    if (!optionInfo) {
+      const help = await this.execute(
+        agent ? [agent, effectivePeriod, '--help'] : [effectivePeriod, '--help']
+      );
+      const flags = help.success ? parseHelpOptionFlags(help.stdout) : [];
+      if (flags.length > 0) {
+        optionInfo = { options: optionSupportFromFlags(flags), resolved: true };
+      } else {
+        optionInfo = {
+          options: createFallbackReportCapabilities(agent, effectivePeriod).options,
+          resolved: false
+        };
+      }
+      this.reportOptionsCache.set(optionKey, optionInfo);
+    }
+
+    return {
+      agent,
+      periods: periodInfo.periods,
+      period: effectivePeriod,
+      periodSupported,
+      options: optionInfo.options,
+      resolved: periodInfo.resolved && optionInfo.resolved
+    };
   }
 
   public async getHelp(): Promise<string> {

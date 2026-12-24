@@ -1,7 +1,15 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
 import type { OpenDialogOptions, SaveDialogOptions } from 'electron';
 import type { ElectronAPI } from '../shared/global';
-import type { AppConfig, CliExecutionResult, ReportOptions, SystemInfo, UpdateStatus } from '../shared/types';
+import type {
+  AppConfig,
+  CliExecutionResult,
+  ReportCapabilities,
+  ReportOptions,
+  ReportPeriod,
+  SystemInfo,
+  UpdateStatus
+} from '../shared/types';
 
 type Listener<T = unknown> = (event: IpcRendererEvent, data: T) => void;
 
@@ -20,7 +28,13 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke('cli:get-binary-path'),
 
     getAvailableAgents: (): Promise<string[]> =>
-      ipcRenderer.invoke('cli:get-available-agents')
+      ipcRenderer.invoke('cli:get-available-agents'),
+
+    getReportCapabilities: (
+      agent?: string,
+      period?: ReportPeriod
+    ): Promise<ReportCapabilities> =>
+      ipcRenderer.invoke('cli:get-report-capabilities', agent, period)
   },
 
   app: {

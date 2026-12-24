@@ -1,5 +1,13 @@
-import type { ReportJson, DayEntry, ModelBreakdown, ModelEntry, SummaryEntry } from '@shared/report-types';
-import type { Language } from '@shared/types';
+import type {
+  ReportJson,
+  DayEntry,
+  ModelBreakdown,
+  ModelEntry,
+  SummaryEntry,
+  BillingBlock,
+  PeriodGroup,
+} from '@shared/report-types';
+import type { Language, ReportPeriod } from '@shared/types';
 import { getMonthShortLabels } from '@renderer/i18n/format';
 import {
   formatLocalDate,
@@ -18,12 +26,31 @@ export type { ChartMetric, Granularity } from './date-range';
 
 export interface ParsedReport {
   totals: SummaryEntry;
+  /** CLI-provided totals, when present. */
+  cliTotals: SummaryEntry | null;
   daily: DayEntry[];
   weekly: DayEntry[];
   monthly: DayEntry[];
+  sessions: DayEntry[];
+  blocks: BillingBlock[];
+  /** Entries for each non-block report period (blocks is always empty here). */
+  entriesByPeriod: Record<ReportPeriod, DayEntry[]>;
   byModel: Map<string, ModelBreakdown>;
   byDate: Map<string, DayEntry>;
+  /**
+   * Legacy aggregate used by the Dashboard (daily + session entries). Reports
+   * should use getReportEntries(parsed, period) instead so sections never mix.
+   */
   allEntries: DayEntry[];
+}
+
+export interface ReportTotals {
+  totalTokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalCost?: number;
+  cacheCreationTokens?: number;
+  cacheReadTokens?: number;
 }
 
 /**
@@ -83,7 +110,9 @@ function normalizeEntry(entry: DayEntry): DayEntry {
   }
 
   // Ensure totalCost is set — some adapters (Codex) use `costUSD` instead
-  if ((!entry.totalCost || entry.totalCost === 0) && entry.costUSD) {
+  if (entry.totalCost === undefined && typeof entry.costUSD === 'number') {
+    entry.totalCost = entry.costUSD;
+  } else if ((!entry.totalCost || entry.totalCost === 0) && entry.costUSD) {
     entry.totalCost = entry.costUSD;
   }
 
@@ -113,14 +142,121 @@ function extractEntries(obj: DayEntry[] | PeriodGroup | undefined): DayEntry[] {
   return [];
 }
 
-type PeriodGroup = {
-  daily?: DayEntry[];
-  weekly?: DayEntry[];
-  monthly?: DayEntry[];
-  session?: DayEntry[];
-  dailyReport?: { daily: DayEntry[] };
-  sessionReport?: { session: DayEntry[] };
-};
+function extractBlocks(rawBlocks: unknown): BillingBlock[] {
+  if (!Array.isArray(rawBlocks)) return [];
+  return rawBlocks
+    .filter(
+      (block): block is BillingBlock =>
+        typeof block === 'object' &&
+        block !== null &&
+        typeof (block as BillingBlock).startTime === 'string'
+    )
+    .map((block) => ({
+      ...block,
+      models: Array.isArray(block.models) ? [...block.models] : block.models,
+    }));
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function summarizeEntries(entries: DayEntry[]): ReportTotals {
+  const result: ReportTotals = {};
+  const add = (key: keyof ReportTotals, value: number | undefined): void => {
+    if (value === undefined) return;
+    result[key] = (result[key] ?? 0) + value;
+  };
+  for (const entry of entries) {
+    add('totalTokens', isFiniteNumber(entry.totalTokens) ? entry.totalTokens : undefined);
+    add('inputTokens', isFiniteNumber(entry.inputTokens) ? entry.inputTokens : undefined);
+    add('outputTokens', isFiniteNumber(entry.outputTokens) ? entry.outputTokens : undefined);
+    const cost = isFiniteNumber(entry.totalCost)
+      ? entry.totalCost
+      : isFiniteNumber(entry.costUSD)
+        ? entry.costUSD
+        : undefined;
+    add('totalCost', cost);
+    add(
+      'cacheCreationTokens',
+      isFiniteNumber(entry.cacheCreationTokens) ? entry.cacheCreationTokens : undefined
+    );
+    add('cacheReadTokens', isFiniteNumber(entry.cacheReadTokens) ? entry.cacheReadTokens : undefined);
+  }
+  return result;
+}
+
+function summarizeBlocks(blocks: BillingBlock[]): ReportTotals {
+  const result: ReportTotals = {};
+  const add = (key: keyof ReportTotals, value: number | undefined): void => {
+    if (value === undefined) return;
+    result[key] = (result[key] ?? 0) + value;
+  };
+  for (const block of blocks) {
+    const counts = block.tokenCounts;
+    add('inputTokens', isFiniteNumber(counts?.inputTokens) ? counts.inputTokens : undefined);
+    add('outputTokens', isFiniteNumber(counts?.outputTokens) ? counts.outputTokens : undefined);
+    add(
+      'cacheCreationTokens',
+      isFiniteNumber(counts?.cacheCreationInputTokens)
+        ? counts.cacheCreationInputTokens
+        : undefined
+    );
+    add(
+      'cacheReadTokens',
+      isFiniteNumber(counts?.cacheReadInputTokens) ? counts.cacheReadInputTokens : undefined
+    );
+
+    let totalTokens: number | undefined;
+    if (isFiniteNumber(block.totalTokens)) {
+      totalTokens = block.totalTokens;
+    } else if (counts) {
+      const parts = [
+        counts.inputTokens,
+        counts.outputTokens,
+        counts.cacheCreationInputTokens,
+        counts.cacheReadInputTokens,
+      ].filter(isFiniteNumber);
+      if (parts.length > 0) totalTokens = parts.reduce((sum, value) => sum + value, 0);
+    }
+    add('totalTokens', totalTokens);
+    add('totalCost', isFiniteNumber(block.costUSD) ? block.costUSD : undefined);
+  }
+  return result;
+}
+
+/** Entries belonging to the selected report period (blocks returns []). */
+export function getReportEntries(parsed: ParsedReport, period: ReportPeriod): DayEntry[] {
+  if (period === 'blocks') return [];
+  return parsed.entriesByPeriod[period] ?? [];
+}
+
+/**
+ * Totals for the selected period. CLI totals win when present; otherwise
+ * blocks are summed from their block structure and entry reports are summed
+ * from the selected section only.
+ */
+export function getReportTotals(parsed: ParsedReport, period: ReportPeriod): ReportTotals {
+  if (parsed.cliTotals) {
+    const totals = parsed.cliTotals;
+    return {
+      totalTokens: isFiniteNumber(totals.totalTokens) ? totals.totalTokens : undefined,
+      inputTokens: isFiniteNumber(totals.inputTokens) ? totals.inputTokens : undefined,
+      outputTokens: isFiniteNumber(totals.outputTokens) ? totals.outputTokens : undefined,
+      totalCost: isFiniteNumber(totals.totalCost)
+        ? totals.totalCost
+        : isFiniteNumber(totals.costUSD)
+          ? totals.costUSD
+          : undefined,
+      cacheCreationTokens: isFiniteNumber(totals.cacheCreationTokens)
+        ? totals.cacheCreationTokens
+        : undefined,
+      cacheReadTokens: isFiniteNumber(totals.cacheReadTokens) ? totals.cacheReadTokens : undefined,
+    };
+  }
+  if (period === 'blocks') return summarizeBlocks(parsed.blocks);
+  return summarizeEntries(getReportEntries(parsed, period));
+}
 
 export function parseReportJson(raw: string): ParsedReport | null {
   try {
@@ -128,7 +264,27 @@ export function parseReportJson(raw: string): ParsedReport | null {
     const daily = extractEntries(json.daily);
     const weekly = extractEntries(json.weekly);
     const monthly = extractEntries(json.monthly);
-    const sessions = (json.sessions ?? []).map(normalizeEntry);
+
+    // Unified session reports use `session` with a `period` identifier;
+    // Claude/Codex adapters use `sessions` with `sessionId`. Prefer whichever
+    // section actually carries the selected report's rows.
+    let sessions = json.session !== undefined ? extractEntries(json.session) : [];
+    if (sessions.length === 0 && Array.isArray(json.sessions)) {
+      sessions = json.sessions.map(normalizeEntry);
+    }
+    if (sessions.length === 0 && json.sessionReport?.session) {
+      sessions = json.sessionReport.session.map(normalizeEntry);
+    }
+
+    const blocks = extractBlocks(json.blocks);
+
+    const entriesByPeriod: Record<ReportPeriod, DayEntry[]> = {
+      daily,
+      weekly,
+      monthly,
+      session: sessions,
+      blocks: [],
+    };
 
     const allEntries = [...daily, ...sessions];
 
@@ -154,27 +310,68 @@ export function parseReportJson(raw: string): ParsedReport | null {
       }
     }
 
-    const totals: SummaryEntry = json.totals ?? {
-      totalTokens: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      totalCost: 0,
-    };
-
-    // Handle costUSD in totals (Codex format)
-    if ((!totals.totalCost || totals.totalCost === 0) && totals.costUSD) {
-      totals.totalCost = totals.costUSD;
+    let cliTotals: SummaryEntry | null = null;
+    if (json.totals && typeof json.totals === 'object') {
+      cliTotals = { ...json.totals };
+      if (cliTotals.totalCost === undefined && typeof cliTotals.costUSD === 'number') {
+        cliTotals.totalCost = cliTotals.costUSD;
+      } else if ((cliTotals.totalCost === undefined || cliTotals.totalCost === 0) && cliTotals.costUSD) {
+        cliTotals.totalCost = cliTotals.costUSD;
+      }
     }
 
-    if (!totals.totalCost && !totals.costUSD) {
+    let totals: SummaryEntry;
+    if (cliTotals) {
+      totals = cliTotals;
+    } else if (
+      blocks.length > 0 &&
+      daily.length === 0 &&
+      weekly.length === 0 &&
+      monthly.length === 0 &&
+      sessions.length === 0
+    ) {
+      const summed = summarizeBlocks(blocks);
+      totals = {
+        totalTokens: summed.totalTokens ?? 0,
+        inputTokens: summed.inputTokens ?? 0,
+        outputTokens: summed.outputTokens ?? 0,
+        totalCost: summed.totalCost ?? 0,
+        cacheCreationTokens: summed.cacheCreationTokens,
+        cacheReadTokens: summed.cacheReadTokens,
+      };
+    } else {
+      const fallbackTotals: SummaryEntry = {
+        totalTokens: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalCost: 0,
+      };
       const sumCost = allEntries.reduce((s, e) => s + (e.totalCost ?? 0), 0);
       const sumTokens = allEntries.reduce((s, e) => s + (e.totalTokens ?? 0), 0);
       const sumInput = allEntries.reduce((s, e) => s + (e.inputTokens ?? 0), 0);
       const sumOutput = allEntries.reduce((s, e) => s + (e.outputTokens ?? 0), 0);
-      Object.assign(totals, { totalCost: sumCost, totalTokens: sumTokens, inputTokens: sumInput, outputTokens: sumOutput });
+      Object.assign(fallbackTotals, {
+        totalCost: sumCost,
+        totalTokens: sumTokens,
+        inputTokens: sumInput,
+        outputTokens: sumOutput,
+      });
+      totals = fallbackTotals;
     }
 
-    return { totals, daily, weekly, monthly, byModel, byDate, allEntries };
+    return {
+      totals,
+      cliTotals,
+      daily,
+      weekly,
+      monthly,
+      sessions,
+      blocks,
+      entriesByPeriod,
+      byModel,
+      byDate,
+      allEntries,
+    };
   } catch {
     return null;
   }

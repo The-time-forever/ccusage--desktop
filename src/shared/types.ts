@@ -6,13 +6,39 @@ export interface CliExecutionResult {
   durationMs: number;
 }
 
+export type ReportPeriod = 'daily' | 'weekly' | 'monthly' | 'session' | 'blocks';
+
 export interface ReportOptions {
   agent?: string;
-  period?: 'daily' | 'weekly' | 'monthly' | 'session' | 'blocks';
+  period?: ReportPeriod;
   since?: string;
   until?: string;
   project?: string;
   json?: boolean;
+}
+
+/** Which optional flags a specific report command actually supports. */
+export interface ReportOptionSupport {
+  json: boolean;
+  since: boolean;
+  until: boolean;
+  project: boolean;
+  /** Long option names parsed from the command's OPTIONS help block. */
+  flags: string[];
+}
+
+export interface ReportCapabilities {
+  agent?: string;
+  /** Report periods available for this agent (from its COMMANDS help block). */
+  periods: ReportPeriod[];
+  /** Effective period: the requested period when supported, otherwise a safe default. */
+  period: ReportPeriod;
+  /** False when the requested period is not offered by this command. */
+  periodSupported: boolean;
+  /** Option support for the effective period command. */
+  options: ReportOptionSupport;
+  /** False when help could not be parsed and conservative defaults were used. */
+  resolved: boolean;
 }
 
 export type Language = 'en' | 'zh-CN';
@@ -52,7 +78,11 @@ export interface UpdateStatus {
 
 export type IpcChannel =
   | 'cli:execute'
+  | 'cli:generate-report'
+  | 'cli:get-version'
+  | 'cli:get-binary-path'
   | 'cli:get-available-agents'
+  | 'cli:get-report-capabilities'
   | 'app:get-config'
   | 'app:set-config'
   | 'app:get-system-info'

@@ -1654,6 +1654,117 @@ h4 {
   border-radius: var(--border-radius-sm);
 }
 
+.report-table-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.report-table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.report-table-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.report-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-sm);
+  background-color: var(--bg-elevated);
+  scrollbar-width: thin;
+}
+
+.report-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.report-table th,
+.report-table td {
+  padding: 8px 10px;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.report-table th {
+  font-weight: 500;
+  color: var(--text-secondary);
+  background-color: var(--bg-secondary);
+}
+
+.report-table tbody tr:hover td {
+  background-color: var(--bg-hover);
+}
+
+.report-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.report-table-cell-left {
+  text-align: left;
+}
+
+.report-table-cell-right {
+  text-align: right;
+}
+
+.report-table td.numeric {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.report-table-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 500;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.report-table-cell-right .report-table-sort {
+  justify-content: flex-end;
+}
+
+.report-table-sort:hover {
+  color: var(--accent-primary);
+}
+
+.report-table-sort:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.report-table-sort-indicator {
+  font-size: 9px;
+  line-height: 1;
+  opacity: 0.35;
+}
+
+.report-table-sort-indicator.active {
+  opacity: 1;
+  color: var(--accent-primary);
+}
+
 .detail-day-list {
   display: flex;
   flex-direction: column;

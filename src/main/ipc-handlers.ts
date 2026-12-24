@@ -8,8 +8,77 @@ import { WindowManager } from './window-manager';
 import { AutoUpdaterManager } from './auto-updater';
 import { MenuManager } from './menu-manager';
 import { TrayManager } from './tray-manager';
-import { AppConfig, CliExecutionResult, ReportOptions, SystemInfo, UpdateStatus } from '../shared/types';
-import { AVAILABLE_AGENTS } from '../shared/constants';
+import {
+  AppConfig,
+  CliExecutionResult,
+  ReportCapabilities,
+  ReportOptions,
+  ReportPeriod,
+  SystemInfo,
+  UpdateStatus
+} from '../shared/types';
+import { AVAILABLE_AGENTS, isReportPeriod } from '../shared/constants';
+import { isValidReportAgentName } from './cli-bridge';
+
+const REPORT_DATE_PATTERN = /^(?:\d{4}-\d{2}-\d{2}|\d{8})$/;
+
+function validateAgentInput(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (!isValidReportAgentName(value)) {
+    throw new Error('Invalid agent parameter.');
+  }
+  return value;
+}
+
+function validatePeriodInput(value: unknown): ReportPeriod | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (!isReportPeriod(value)) {
+    throw new Error('Invalid period parameter.');
+  }
+  return value;
+}
+
+function validateDateInput(value: unknown, name: string): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string' || value.length > 10 || !REPORT_DATE_PATTERN.test(value)) {
+    throw new Error(`Invalid ${name} parameter.`);
+  }
+  return value;
+}
+
+function validateReportOptions(raw: unknown): ReportOptions {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Invalid report options.');
+  }
+  const input = raw as Record<string, unknown>;
+  const allowed = new Set(['agent', 'period', 'since', 'until', 'project', 'json']);
+  for (const key of Object.keys(input)) {
+    if (!allowed.has(key)) throw new Error(`Unknown report option: ${key}`);
+  }
+
+  const options: ReportOptions = {
+    agent: validateAgentInput(input.agent),
+    period: validatePeriodInput(input.period),
+    since: validateDateInput(input.since, 'since'),
+    until: validateDateInput(input.until, 'until')
+  };
+
+  if (input.project !== undefined && input.project !== null && input.project !== '') {
+    if (
+      typeof input.project !== 'string' ||
+      input.project.length > 1024 ||
+      /[\u0000-\u001f\u007f]/.test(input.project)
+    ) {
+      throw new Error('Invalid project parameter.');
+    }
+    options.project = input.project;
+  }
+  if (input.json !== undefined) {
+    if (typeof input.json !== 'boolean') throw new Error('Invalid json parameter.');
+    options.json = input.json;
+  }
+  return options;
+}
 
 export function registerIpcHandlers(
   cliBridge: CliBridge,
@@ -19,12 +88,21 @@ export function registerIpcHandlers(
   menuManager: MenuManager,
   trayManager: TrayManager
 ): void {
-  ipcMain.handle('cli:execute', async (_event, args: string[]): Promise<CliExecutionResult> => {
+  ipcMain.handle('cli:execute', async (_event, args: unknown): Promise<CliExecutionResult> => {
+    if (
+      !Array.isArray(args) ||
+      args.length > 64 ||
+      !args.every(
+        (arg) => typeof arg === 'string' && arg.length <= 2048 && !arg.includes('\u0000')
+      )
+    ) {
+      throw new Error('Invalid CLI arguments.');
+    }
     return cliBridge.execute(args);
   });
 
-  ipcMain.handle('cli:generate-report', async (_event, options: ReportOptions): Promise<CliExecutionResult> => {
-    return cliBridge.generateReport(options);
+  ipcMain.handle('cli:generate-report', async (_event, options: unknown): Promise<CliExecutionResult> => {
+    return cliBridge.generateReport(validateReportOptions(options));
   });
 
   ipcMain.handle('cli:get-version', async (): Promise<string> => {
@@ -39,6 +117,16 @@ export function registerIpcHandlers(
     const supported = await cliBridge.getSupportedAgents();
     return supported.length > 0 ? supported : [...AVAILABLE_AGENTS];
   });
+
+  ipcMain.handle(
+    'cli:get-report-capabilities',
+    async (_event, agent?: unknown, period?: unknown): Promise<ReportCapabilities> => {
+      return cliBridge.getReportCapabilities(
+        validateAgentInput(agent),
+        validatePeriodInput(period)
+      );
+    }
+  );
 
   ipcMain.handle('app:get-config', (): AppConfig => {
     return configManager.getConfig();

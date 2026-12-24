@@ -52,6 +52,36 @@ export interface DayEntry {
   projectPath?: string;
   firstActivity?: string;
   lastActivity?: string;
+  directory?: string;
+  sessionFile?: string;
+}
+
+export interface BlockTokenCounts {
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheCreationInputTokens?: number;
+  cacheReadInputTokens?: number;
+}
+
+/**
+ * Billing block entry from `ccusage blocks` / `ccusage claude blocks`.
+ * This is a separate structure from DayEntry (it has tokenCounts, start/end
+ * timestamps and no date/session rows), so it is modelled independently.
+ */
+export interface BillingBlock {
+  id?: string;
+  startTime: string;
+  endTime?: string;
+  actualEndTime?: string | null;
+  isActive?: boolean;
+  isGap?: boolean;
+  totalTokens?: number;
+  tokenCounts?: BlockTokenCounts;
+  models?: string[];
+  costUSD?: number;
+  entries?: number;
+  burnRate?: unknown;
+  projection?: unknown;
 }
 
 export interface PeriodGroup {
@@ -59,6 +89,7 @@ export interface PeriodGroup {
   weekly?: DayEntry[];
   monthly?: DayEntry[];
   session?: DayEntry[];
+  blocks?: BillingBlock[];
   dailyReport?: { daily: DayEntry[] };
   sessionReport?: { session: DayEntry[] };
   totals?: SummaryEntry;
@@ -74,6 +105,7 @@ export interface SummaryEntry {
   cacheCreationTokens?: number;
   cacheReadTokens?: number;
   reasoningOutputTokens?: number;
+  unpricedModels?: string[];
 }
 
 export interface ReportJson {
@@ -83,6 +115,7 @@ export interface ReportJson {
   monthly?: DayEntry[] | PeriodGroup;
   session?: DayEntry[] | PeriodGroup;
   sessions?: DayEntry[];
+  blocks?: BillingBlock[];
   dailyReport?: { daily: DayEntry[] };
   sessionReport?: { session: DayEntry[] };
   [key: string]: unknown;
