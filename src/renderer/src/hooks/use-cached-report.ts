@@ -13,11 +13,15 @@
  *   preserved with its timestamp, and `error` exposes the failure. A first
  *   failure leaves `result` null and exposes `error`.
  * - `refresh()` forces a new CLI invocation (deduplicated per key while one is
- *   already in flight). Automatic resume/focus refresh only applies to loaded
- *   queries containing today whose result is past its freshness TTL.
+ *   already in flight). Automatic resume refresh only applies to loaded
+ *   queries containing today whose result is past its freshness TTL, and is
+ *   triggered by the main-process `window:resumed` event (tray/system wake).
+ *   Ordinary window focus/visibility never auto-refreshes loaded data; those
+ *   events only recheck the local date in `useLocalToday`, so a real midnight
+ *   rollover changes the query key and fetches the new day's query.
  * - With `autoFetch=false` nothing is requested until `refresh()` is called.
  * - Passing `options=null` disables the query completely: it never hydrates
- *   from cache, never invokes the CLI (including resume/focus refreshes), and
+ *   from cache, never invokes the CLI (including resume refreshes), and
  *   returns an empty idle state. This lets callers mount a fixed set of hooks
  *   without conditionally calling hooks across modes.
  */
@@ -147,14 +151,8 @@ export function useCachedReport(
         // this key's cache. Only the active key may update rendered state.
         if (isActiveQueryResponse(activeKeyRef.current, requestKey, mountedRef.current)) {
           const completed = success;
-          setState((previous) =>
-            applyQuerySuccess(
-              previous,
-              requestKey,
-              autoFetch,
-              completed.result,
-              completed.timestamp
-            )
+          setState(() =>
+            applyQuerySuccess(requestKey, completed.result, completed.timestamp)
           );
         }
         return;
@@ -163,7 +161,14 @@ export function useCachedReport(
       // Failed results are never cached and never overwrite active state for
       // a different key. Preserve any prior success for this key.
       if (!isActiveQueryResponse(activeKeyRef.current, requestKey, mountedRef.current)) return;
-      const failed = failure ?? failureFromException(new Error(''));
+      const failed: ReportFailure = failure ?? {
+        success: false,
+        stdout: '',
+        stderr: '',
+        exitCode: -1,
+        durationMs: 0,
+        failureKind: 'exception',
+      };
       setState((previous) =>
         applyQueryFailure(previous, requestKey, autoFetch, failed)
       );
@@ -196,7 +201,9 @@ export function useCachedReport(
     // render that produced this key.
   }, [key]);
 
-  // Resume/focus freshness for loaded queries that include today.
+  // Resume freshness for loaded queries that include today. Only the typed
+  // main-process resume event refreshes data; ordinary focus/visibility is
+  // handled by useLocalToday for date rollover detection only.
   useEffect(() => {
     const enabledOptions = options;
     if (!enabledOptions) return;
@@ -220,19 +227,9 @@ export function useCachedReport(
     const offResumed = window.electronAPI?.window?.onResumed?.(() => {
       maybeRefresh();
     });
-    const onFocus = () => {
-      maybeRefresh();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') maybeRefresh();
-    };
 
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       offResumed?.();
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [key, options, refresh]);
 

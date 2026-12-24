@@ -4,16 +4,24 @@
  * The dashboard needs two datasets: the fixed month-to-date summary
  * (`monthStart..today`) and the selected trend range (`trend.from..trend.to`).
  *
- * - `combined`: when the trend range overlaps or is adjacent to the
+ * Future dates are clipped from the effective trend range so they are never
+ * queried, never rendered as fake zero buckets, and never clickable. The
+ * user-selected range is kept separately (`requestedTrend`) for UI display.
+ *
+ * - `combined`: when the effective trend range overlaps or is adjacent to the
  *   month-to-date window (no calendar gap between them), does not extend past
- *   today, and the combined window stays within `MAX_COMBINED_QUERY_DAYS`, one
- *   daily query `min(trend.from, monthStart)..today` supplies both summary and
+ *   today (guaranteed by the effective-range clamp), and the combined window
+ *   stays within `MAX_COMBINED_QUERY_DAYS`, one daily query
+ *   `min(effectiveTrend.from, monthStart)..today` supplies both summary and
  *   trend data. That makes today's cards, the trend endpoint, and the update
  *   timestamp come from the exact same kernel result.
- * - `split`: far-history ranges, future ranges, or overly long combined spans
- *   keep two independent queries. In particular a far-history trend query
- *   stays purely historical so it keeps the longer historical cache TTL
- *   instead of being polluted by a combined query that always includes today.
+ * - `split`: far-history ranges, fully-future ranges, or overly long combined
+ *   spans keep two independent queries. The summary query always covers
+ *   `monthStart..today`; the trend's current-month segment is served only by
+ *   the displayed summary snapshot, while `historicalTrend` (if any) queries
+ *   just `[effectiveTrend.from, min(effectiveTrend.to, monthStart - 1)]`.
+ *   A purely historical trend query therefore keeps the longer historical
+ *   cache TTL instead of being polluted by a query that includes today.
  */
 import { addDays, isValidIsoDate } from './date-range';
 import type { MissingPricingSummary } from './report-warnings';
@@ -38,16 +46,35 @@ export interface DashboardQueryWindow {
   until: string;
 }
 
+export interface SplitTrendPieces {
+  /** Historical segment strictly before monthStart; queried independently. */
+  historical: DashboardQueryWindow | null;
+  /** Current-month segment served by the displayed summary snapshot. */
+  currentMonth: DashboardTrendRange | null;
+}
+
 export interface DashboardQueryPlan {
   mode: DashboardQueryMode;
+  /** Original user-selected trend range, retained for UI display/controls. */
+  requestedTrend: DashboardTrendRange;
+  /**
+   * Trend range clamped to today. Null when the whole range is in the future
+   * (or invalid), in which case no trend data is queried or rendered.
+   */
+  effectiveTrend: DashboardTrendRange | null;
   /** Month-to-date window; always the summary query in split mode. */
   summary: DashboardQueryWindow;
-  /** Selected trend window; always the trend query in split mode. */
-  trend: DashboardQueryWindow;
   /** The single combined query in combined mode; null in split mode. */
   combined: DashboardQueryWindow | null;
   /** Inclusive calendar-day span of `combined` when combined, else null. */
   combinedDays: number | null;
+  /**
+   * Split mode only: historical trend piece strictly before monthStart,
+   * `[effectiveTrend.from, min(effectiveTrend.to, monthStart - 1)]`.
+   * Null when combined, when the effective trend is empty, or when there is
+   * no pre-month segment to query.
+   */
+  historicalTrend: DashboardQueryWindow | null;
 }
 
 export interface PlanDashboardQueriesInput {
@@ -72,48 +99,67 @@ export function calendarDaysInclusive(from: string, to: string): number {
 }
 
 /**
- * True when the trend range overlaps the month-to-date window or is directly
- * adjacent to its start (`trend.to === monthStart - 1`), with no gap. Future
- * ranges starting after today are not treated as adjacent: the dashboard
- * intentionally never unions queries beyond today.
+ * Clip the requested trend range to `today`. Returns null when the range is
+ * invalid, reversed, or starts after today (entirely in the future).
+ * Ranges that straddle today keep their start and end at today.
+ */
+export function getEffectiveTrendRange(
+  trend: DashboardTrendRange,
+  today: string
+): DashboardTrendRange | null {
+  if (
+    !isValidIsoDate(today) ||
+    !isValidIsoDate(trend.from) ||
+    !isValidIsoDate(trend.to)
+  ) {
+    return null;
+  }
+  if (trend.from > trend.to) return null;
+  if (trend.from > today) return null;
+  return {
+    from: trend.from,
+    to: trend.to > today ? today : trend.to,
+  };
+}
+
+/**
+ * True when the effective trend range overlaps the month-to-date window or is
+ * directly adjacent to its start (`effectiveTrend.to === monthStart - 1`),
+ * with no gap. Ranges entirely after today are clamped to an empty range and
+ * never treated as adjacent.
  */
 export function isTrendAdjacentOrOverlappingMonthToDate(
   trend: DashboardTrendRange,
   monthStart: string,
   today: string
 ): boolean {
-  if (
-    !isValidIsoDate(today) ||
-    !isValidIsoDate(monthStart) ||
-    !isValidIsoDate(trend.from) ||
-    !isValidIsoDate(trend.to)
-  ) {
-    return false;
-  }
-  if (trend.from > trend.to) return false;
+  if (!isValidIsoDate(monthStart) || !isValidIsoDate(today)) return false;
+  const effective = getEffectiveTrendRange(trend, today);
+  if (!effective) return false;
   const dayBeforeMonthStart = addDays(monthStart, -1);
-  return trend.to >= dayBeforeMonthStart && trend.from <= today;
+  return effective.to >= dayBeforeMonthStart && effective.from <= today;
 }
 
-/** Window used when a trend range is eligible for a combined query. */
+/**
+ * Window used when a trend range is eligible for a combined query. The
+ * decision is based on the effective (clamped) trend range, so a range ending
+ * in the future can still combine up to today.
+ */
 export function getCombinedQueryWindow(
   trend: DashboardTrendRange,
   monthStart: string,
   today: string
 ): DashboardQueryWindow | null {
-  if (!isTrendAdjacentOrOverlappingMonthToDate(trend, monthStart, today)) return null;
-  // Never extend a combined query into the future: ranges ending after today
-  // stay split so the summary query does not fetch future days (and every
-  // combined query always includes today, otherwise it cannot supply the
-  // month-to-date summary).
-  if (trend.to > today) return null;
-  const since = trend.from < monthStart ? trend.from : monthStart;
+  const effective = getEffectiveTrendRange(trend, today);
+  if (!effective) return null;
+  if (!isTrendAdjacentOrOverlappingMonthToDate(effective, monthStart, today)) return null;
+  const since = effective.from < monthStart ? effective.from : monthStart;
   return { since, until: today };
 }
 
 /**
- * Whether the trend range can be served by one combined daily query with the
- * month-to-date summary, including the safety span limit.
+ * Whether the effective trend range can be served by one combined daily query
+ * with the month-to-date summary, including the safety span limit.
  */
 export function canCombineTrendRange(
   today: string,
@@ -126,36 +172,186 @@ export function canCombineTrendRange(
   return days > 0 && days <= MAX_COMBINED_QUERY_DAYS;
 }
 
+/**
+ * Split the effective trend range into its two possible pieces:
+ * - `historical`: dates strictly before monthStart (queried independently);
+ * - `currentMonth`: dates in [monthStart, today] served by the summary snapshot.
+ * Future dates are excluded by the effective-range clamp.
+ */
+export function getSplitTrendPieces(
+  trend: DashboardTrendRange,
+  monthStart: string,
+  today: string
+): SplitTrendPieces {
+  if (!isValidIsoDate(monthStart)) {
+    return { historical: null, currentMonth: null };
+  }
+  const effective = getEffectiveTrendRange(trend, today);
+  if (!effective) return { historical: null, currentMonth: null };
+
+  const dayBeforeMonthStart = addDays(monthStart, -1);
+  const historical =
+    effective.from <= dayBeforeMonthStart
+      ? {
+          since: effective.from,
+          until:
+            effective.to <= dayBeforeMonthStart ? effective.to : dayBeforeMonthStart,
+        }
+      : null;
+
+  const currentFrom = effective.from > monthStart ? effective.from : monthStart;
+  const currentMonth =
+    currentFrom <= effective.to ? { from: currentFrom, to: effective.to } : null;
+
+  return { historical, currentMonth };
+}
+
 /** Build the main dashboard query plan from the local date and trend range. */
 export function planDashboardQueries({
   today,
   monthStart,
   trend,
 }: PlanDashboardQueriesInput): DashboardQueryPlan {
+  const requestedTrend: DashboardTrendRange = { from: trend.from, to: trend.to };
   const summary: DashboardQueryWindow = { since: monthStart, until: today };
-  const trendQuery: DashboardQueryWindow = { since: trend.from, until: trend.to };
-  const combinedWindow = getCombinedQueryWindow(trend, monthStart, today);
+  const effectiveTrend = getEffectiveTrendRange(trend, today);
+  const combinedWindow = effectiveTrend
+    ? getCombinedQueryWindow(effectiveTrend, monthStart, today)
+    : null;
   const combinedDays = combinedWindow
     ? calendarDaysInclusive(combinedWindow.since, combinedWindow.until)
     : 0;
 
-  if (combinedWindow && combinedDays > 0 && combinedDays <= MAX_COMBINED_QUERY_DAYS) {
+  if (
+    effectiveTrend &&
+    combinedWindow &&
+    combinedDays > 0 &&
+    combinedDays <= MAX_COMBINED_QUERY_DAYS
+  ) {
     return {
       mode: 'combined',
+      requestedTrend,
+      effectiveTrend,
       summary,
-      trend: trendQuery,
       combined: combinedWindow,
       combinedDays,
+      historicalTrend: null,
     };
   }
 
+  const pieces = getSplitTrendPieces(trend, monthStart, today);
   return {
     mode: 'split',
+    requestedTrend,
+    effectiveTrend,
     summary,
-    trend: trendQuery,
     combined: null,
     combinedDays: null,
+    historicalTrend: pieces.historical,
   };
+}
+
+/** True when an effective trend range intersects the month-to-date window. */
+export function trendIntersectsMonthToDate(
+  effectiveTrend: DashboardTrendRange | null,
+  monthStart: string,
+  today: string
+): boolean {
+  if (!effectiveTrend) return false;
+  if (!isValidIsoDate(monthStart) || !isValidIsoDate(today)) return false;
+  return effectiveTrend.from <= today && effectiveTrend.to >= monthStart;
+}
+
+export type DashboardTrendSourceStatus = 'ready' | 'loading' | 'error';
+
+export interface SplitTrendStatusInput {
+  usesSummary: boolean;
+  usesHistorical: boolean;
+  summaryStatus: DashboardTrendSourceStatus;
+  historicalStatus: DashboardTrendSourceStatus;
+}
+
+/**
+ * Combine split-mode trend source statuses. A trend range intersecting the
+ * current month needs the displayed summary snapshot (current or retained);
+ * a historical piece needs the historical query. Any still-loading required
+ * source keeps the trend loading (never render only one side), and a failed
+ * required source makes the trend error. Ready only when every required
+ * source is ready.
+ */
+export function deriveSplitTrendStatus({
+  usesSummary,
+  usesHistorical,
+  summaryStatus,
+  historicalStatus,
+}: SplitTrendStatusInput): DashboardTrendSourceStatus {
+  const required: DashboardTrendSourceStatus[] = [];
+  if (usesSummary) required.push(summaryStatus);
+  if (usesHistorical) required.push(historicalStatus);
+  if (required.length === 0) return 'ready';
+  if (required.includes('loading')) return 'loading';
+  if (required.includes('error')) return 'error';
+  return 'ready';
+}
+
+export interface SplitTrendEntrySources<TEntry extends { date?: string }> {
+  /** Current displayed summary snapshot entries (may be same-identity retained). */
+  summaryEntries: readonly TEntry[] | null | undefined;
+  /** Entries returned by the split historical trend query. */
+  historicalEntries: readonly TEntry[] | null | undefined;
+  effectiveTrend: DashboardTrendRange | null;
+  monthStart: string;
+}
+
+/**
+ * Merge split-mode trend entries:
+ * - historical entries cover dates < monthStart inside `effectiveTrend`;
+ * - summary snapshot entries cover dates >= monthStart inside `effectiveTrend`
+ *   and win on date collisions.
+ * Entries are sorted by date and deduplicated by date, so weekly/monthly
+ * buckets that straddle the month boundary merge both sides before
+ * aggregation.
+ */
+export function mergeSplitTrendEntries<TEntry extends { date?: string }>({
+  summaryEntries,
+  historicalEntries,
+  effectiveTrend,
+  monthStart,
+}: SplitTrendEntrySources<TEntry>): TEntry[] {
+  if (!effectiveTrend || !isValidIsoDate(monthStart)) return [];
+  if (
+    !isValidIsoDate(effectiveTrend.from) ||
+    !isValidIsoDate(effectiveTrend.to) ||
+    effectiveTrend.from > effectiveTrend.to
+  ) {
+    return [];
+  }
+
+  const byDate = new Map<string, TEntry>();
+  const dayBeforeMonthStart = addDays(monthStart, -1);
+  const historicalTo =
+    effectiveTrend.to <= dayBeforeMonthStart ? effectiveTrend.to : dayBeforeMonthStart;
+
+  if (historicalEntries && effectiveTrend.from <= historicalTo) {
+    for (const entry of historicalEntries) {
+      if (!entry.date || !isValidIsoDate(entry.date)) continue;
+      if (entry.date < effectiveTrend.from || entry.date > historicalTo) continue;
+      byDate.set(entry.date, entry);
+    }
+  }
+
+  const summaryFrom = effectiveTrend.from > monthStart ? effectiveTrend.from : monthStart;
+  if (summaryEntries && summaryFrom <= effectiveTrend.to) {
+    for (const entry of summaryEntries) {
+      if (!entry.date || !isValidIsoDate(entry.date)) continue;
+      if (entry.date < summaryFrom || entry.date > effectiveTrend.to) continue;
+      byDate.set(entry.date, entry);
+    }
+  }
+
+  return [...byDate.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, entry]) => entry);
 }
 
 export interface SummarySnapshotIdentity {

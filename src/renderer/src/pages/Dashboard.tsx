@@ -29,10 +29,13 @@ import {
   type DashboardFilters,
 } from '@renderer/utils/dashboard-filters';
 import {
+  deriveSplitTrendStatus,
   filterEntriesByDateRange,
   isSameSummaryIdentity,
+  mergeSplitTrendEntries,
   planDashboardQueries,
   selectDisplayedSummarySnapshot,
+  trendIntersectsMonthToDate,
   type SummarySnapshot,
   type SummarySnapshotIdentity,
 } from '@renderer/utils/dashboard-query-plan';
@@ -53,6 +56,7 @@ import {
   deriveReportStatus,
   describeReportFailure,
   type ReportIdleLoadStatus,
+  type ReportLoadStatus,
 } from '@renderer/utils/report-errors';
 import { isJsonReportResult } from '@renderer/utils/report-validation';
 import {
@@ -231,8 +235,10 @@ function DashboardContent({
     () => resolveDateRange(rangePreset, today, { since: customSince, until: customUntil }),
     [rangePreset, today, customSince, customUntil]
   );
-  const fromDate = resolvedRange.from;
-  const toDate = resolvedRange.to;
+  // Original user-selected range (shown in controls/labels); future dates are
+  // clipped only from the effective query/chart range via the query plan.
+  const requestedFromDate = resolvedRange.from;
+  const requestedToDate = resolvedRange.to;
 
   // --- Main query plan: one combined query when eligible, otherwise split ---
   const queryPlan = useMemo(
@@ -240,11 +246,15 @@ function DashboardContent({
       planDashboardQueries({
         today,
         monthStart,
-        trend: { from: fromDate, to: toDate },
+        trend: { from: requestedFromDate, to: requestedToDate },
       }),
-    [today, monthStart, fromDate, toDate]
+    [today, monthStart, requestedFromDate, requestedToDate]
   );
   const isCombined = queryPlan.mode === 'combined';
+  const effectiveTrend = queryPlan.effectiveTrend;
+  const trendUsesSummary =
+    !isCombined && trendIntersectsMonthToDate(effectiveTrend, monthStart, today);
+  const trendUsesHistorical = !isCombined && queryPlan.historicalTrend !== null;
 
   const combinedReportOptions = useMemo<ReportOptions | null>(
     () =>
@@ -274,23 +284,23 @@ function DashboardContent({
     [isCombined, queryPlan, agentOption]
   );
 
-  const trendReportOptions = useMemo<ReportOptions | null>(
+  const historicalTrendReportOptions = useMemo<ReportOptions | null>(
     () =>
-      !isCombined
+      !isCombined && queryPlan.historicalTrend
         ? {
             agent: agentOption,
             period: 'daily',
             json: true,
-            since: queryPlan.trend.since,
-            until: queryPlan.trend.until,
+            since: queryPlan.historicalTrend.since,
+            until: queryPlan.historicalTrend.until,
           }
         : null,
     [isCombined, queryPlan, agentOption]
   );
 
-  // All three main slots are always mounted; inactive slots get `null`
-  // options and never invoke the CLI. This keeps hook order stable across
-  // combined/split transitions.
+  // All main/trend slots are always mounted; inactive slots get `null`
+  // options (and autoFetch=false) and never invoke the CLI. This keeps hook
+  // order stable across combined/split transitions and empty future ranges.
   const {
     result: combinedResult,
     error: combinedError,
@@ -308,12 +318,12 @@ function DashboardContent({
   } = useCachedReport(summaryReportOptions, true, isJsonReportResult);
 
   const {
-    result: trendResult,
-    error: trendError,
-    loading: trendLoading,
-    lastUpdated: trendLastUpdated,
-    refresh: trendRefresh,
-  } = useCachedReport(trendReportOptions, true, isJsonReportResult);
+    result: historicalResult,
+    error: historicalError,
+    loading: historicalLoading,
+    lastUpdated: historicalLastUpdated,
+    refresh: historicalRefresh,
+  } = useCachedReport(historicalTrendReportOptions, trendUsesHistorical, isJsonReportResult);
 
   // --- Heat Map query (current agent, on-demand, annual window) ---
   const heatmapReportOptions = useMemo<ReportOptions>(
@@ -345,10 +355,10 @@ function DashboardContent({
     return parseReportJson(summaryResult.stdout);
   }, [summaryResult]);
 
-  const trendParsed = useMemo(() => {
-    if (!trendResult?.success || !trendResult.stdout) return null;
-    return parseReportJson(trendResult.stdout);
-  }, [trendResult]);
+  const historicalTrendParsed = useMemo(() => {
+    if (!historicalResult?.success || !historicalResult.stdout) return null;
+    return parseReportJson(historicalResult.stdout);
+  }, [historicalResult]);
 
   const heatmapParsed = useMemo(() => {
     if (!heatmapResult?.success || !heatmapResult.stdout) return null;
@@ -358,8 +368,7 @@ function DashboardContent({
   const heatmapKey = useMemo(() => cacheKey(heatmapReportOptions), [heatmapReportOptions]);
 
   // Active main query per plan mode. The header/summary query is the combined
-  // query in combined mode or the month-to-date summary query in split mode;
-  // the trend query is the same combined query or the independent trend query.
+  // query in combined mode or the month-to-date summary query in split mode.
   const summaryQueryResult = isCombined ? combinedResult : summaryResult;
   const summaryQueryParsed = isCombined ? combinedParsed : summaryParsed;
   const summaryQueryError = isCombined ? combinedError : summaryError;
@@ -367,24 +376,11 @@ function DashboardContent({
   const summaryQueryLastUpdated = isCombined ? combinedLastUpdated : summaryLastUpdated;
   const refreshSummaryQuery = isCombined ? combinedRefresh : summaryRefresh;
 
-  const trendQueryResult = isCombined ? combinedResult : trendResult;
-  const trendQueryParsed = isCombined ? combinedParsed : trendParsed;
-  const trendQueryError = isCombined ? combinedError : trendError;
-  const trendQueryLoading = isCombined ? combinedLoading : trendLoading;
-  const trendQueryLastUpdated = isCombined ? combinedLastUpdated : trendLastUpdated;
-  const refreshTrendQuery = isCombined ? combinedRefresh : trendRefresh;
-
   const summaryQueryStatus = deriveReportStatus(
     summaryQueryResult,
     summaryQueryParsed !== null,
     summaryQueryLoading,
     summaryQueryError
-  );
-  const trendStatus = deriveReportStatus(
-    trendQueryResult,
-    trendQueryParsed !== null,
-    trendQueryLoading,
-    trendQueryError
   );
   const heatmapStatus = deriveIdleReportStatus(
     heatmapResult,
@@ -396,7 +392,6 @@ function DashboardContent({
   // must fetch the new range instead of showing idle/old-range data.
   const heatmapPending = heatmapLoaded && heatmapStatus === 'idle';
   const heatmapDisplayStatus: ReportIdleLoadStatus = heatmapPending ? 'loading' : heatmapStatus;
-  const trendReady = trendStatus === 'ready';
   const heatmapReady = heatmapDisplayStatus === 'ready';
   const heatmapBusy = heatmapDisplayStatus === 'loading';
 
@@ -472,11 +467,72 @@ function DashboardContent({
     [currentSummarySnapshot, retainedSummary, summaryIdentity]
   );
   const summaryReady = summarySnapshot !== null;
-  const summaryStatus = summaryReady
+  const summaryStatus: ReportLoadStatus = summaryReady
     ? 'ready'
     : summaryQueryStatus === 'ready'
       ? 'error'
       : summaryQueryStatus;
+
+  // --- Trend status coordination (combined vs split) ---
+  const combinedTrendStatus = deriveReportStatus(
+    combinedResult,
+    combinedParsed !== null,
+    combinedLoading,
+    combinedError
+  );
+  const historicalStatus: ReportLoadStatus = trendUsesHistorical
+    ? deriveReportStatus(
+        historicalResult,
+        historicalTrendParsed !== null,
+        historicalLoading,
+        historicalError
+      )
+    : 'ready';
+
+  // Empty effective range (entirely future): no trend query, no confirmed zero
+  // or single-day "no usage" view.
+  const trendStatus: ReportLoadStatus | 'empty' = !effectiveTrend
+    ? 'empty'
+    : isCombined
+      ? combinedTrendStatus
+      : deriveSplitTrendStatus({
+          usesSummary: trendUsesSummary,
+          usesHistorical: trendUsesHistorical,
+          summaryStatus,
+          historicalStatus,
+        });
+  const trendReady = trendStatus === 'ready';
+
+  // Latest error relevant to the trend card. Combined keeps its single query
+  // error; split surfaces historical failures independently of summary cards,
+  // and only reports a summary failure in the trend area when no displayed
+  // snapshot exists (same-identity retained snapshots stay usable).
+  const trendError = !effectiveTrend
+    ? null
+    : isCombined
+      ? combinedError
+      : trendUsesHistorical && historicalError
+        ? historicalError
+        : trendUsesSummary && summarySnapshot === null
+          ? summaryQueryError
+          : null;
+
+  const trendBusy = isCombined
+    ? combinedLoading
+    : (trendUsesSummary && summarySnapshot === null && summaryLoading) ||
+      (trendUsesHistorical && historicalLoading);
+
+  // Trend card timestamp is never mixed: when the effective range intersects
+  // the current month it equals the displayed summary snapshot's timestamp
+  // (the exact snapshot supplying that segment); a pure historical split
+  // range uses the historical query's own timestamp. Header always uses the
+  // displayed summary snapshot.
+  const trendLastUpdated =
+    !trendReady || !effectiveTrend
+      ? null
+      : isCombined || trendUsesSummary
+        ? summarySnapshot?.timestamp ?? null
+        : historicalLastUpdated;
 
   // --- Summary datasets: today and month-to-date share the same snapshot ---
   const summaryEntries = useMemo(() => summarySnapshot?.entries ?? [], [summarySnapshot]);
@@ -489,11 +545,46 @@ function DashboardContent({
     [summaryEntries, today]
   );
 
-  // --- Trend chart data: strictly from the active trend/combined query ---
+  // --- Split-mode historical entries: strictly the pre-month piece ---
+  const historicalTrendEntries = useMemo(() => {
+    if (isCombined || !queryPlan.historicalTrend || !historicalTrendParsed) return [];
+    return filterEntriesByDateRange(
+      historicalTrendParsed.allEntries,
+      queryPlan.historicalTrend.since,
+      queryPlan.historicalTrend.until
+    );
+  }, [isCombined, queryPlan, historicalTrendParsed]);
+
+  // --- Trend chart data ---
+  // Combined: strictly the single combined result. Split: current-month
+  // segment comes only from the displayed summary snapshot (current or
+  // same-identity retained) and the pre-month segment from the historical
+  // query; both sides merge by date before weekly/monthly aggregation.
   const trendEntries = useMemo(() => {
-    if (!trendQueryParsed) return [];
-    return filterEntriesByDateRange(trendQueryParsed.allEntries, fromDate, toDate);
-  }, [trendQueryParsed, fromDate, toDate]);
+    if (!effectiveTrend || !trendReady) return [];
+    if (isCombined) {
+      if (!combinedParsed) return [];
+      return filterEntriesByDateRange(
+        combinedParsed.allEntries,
+        effectiveTrend.from,
+        effectiveTrend.to
+      );
+    }
+    return mergeSplitTrendEntries({
+      summaryEntries: summarySnapshot?.entries ?? null,
+      historicalEntries: historicalTrendEntries,
+      effectiveTrend,
+      monthStart,
+    });
+  }, [
+    effectiveTrend,
+    trendReady,
+    isCombined,
+    combinedParsed,
+    summarySnapshot,
+    historicalTrendEntries,
+    monthStart,
+  ]);
 
   const aggregated: AggregatedEntry[] = useMemo(() => {
     if (trendEntries.length === 0) return [];
@@ -501,18 +592,18 @@ function DashboardContent({
   }, [trendEntries, granularity]);
 
   const hasTrendData = aggregated.length > 0;
-  const chartEntries = aggregated as unknown as import('@shared/report-types').DayEntry[];
+  const chartEntries: DayEntry[] = aggregated;
 
-  const singleDayDetail = useMemo<DayDetail | null>(
-    () =>
-      fromDate === toDate
-        ? buildDayDetail(
-            fromDate,
-            trendEntries.filter((entry) => entry.date === fromDate)
-          )
-        : null,
-    [fromDate, toDate, trendEntries]
-  );
+  const singleDayDetail = useMemo<DayDetail | null>(() => {
+    if (!trendReady || !effectiveTrend || effectiveTrend.from !== effectiveTrend.to) {
+      return null;
+    }
+    const date = effectiveTrend.from;
+    return buildDayDetail(
+      date,
+      trendEntries.filter((entry) => entry.date === date)
+    );
+  }, [trendReady, effectiveTrend, trendEntries]);
 
   // --- Heat map data (current agent, on-demand) ---
   const heatmapEntries = useMemo(() => {
@@ -531,37 +622,55 @@ function DashboardContent({
   }, [summaryEntries, trendEntries, heatmapEntries]);
 
   // --- Non-fatal warnings for successful results ---
-  // Combined queries share one result; split summary/trend warnings are
+  // Combined queries share one result; split summary/historical warnings are
   // deduplicated by diagnostics text. Failed queries never add warnings here.
   const mainPartialInputWarnings = useMemo(
     () =>
       collectPartialInputWarnings(
-        isCombined ? [combinedResult] : [summaryResult, trendResult]
+        isCombined ? [combinedResult] : [summaryResult, historicalResult]
       ),
-    [isCombined, combinedResult, summaryResult, trendResult]
+    [isCombined, combinedResult, summaryResult, historicalResult]
   );
 
-  const mainPricing = useMemo(() => {
-    const parsedPricing = [summaryQueryParsed, trendQueryParsed]
-      .filter((parsed): parsed is NonNullable<typeof parsed> => parsed !== null)
-      .map((parsed) => ({
-        hasMissingPricing: parsed.hasMissingPricing,
-        unpricedModels: parsed.unpricedModels,
-      }));
+  const trendSourcePricing = useMemo(() => {
+    if (isCombined) {
+      return mergeMissingPricingSummaries(
+        combinedParsed
+          ? {
+              hasMissingPricing: combinedParsed.hasMissingPricing,
+              unpricedModels: combinedParsed.unpricedModels,
+            }
+          : null,
+        trendReady ? summarizeEntryMissingPricing(trendEntries) : null
+      );
+    }
     return mergeMissingPricingSummaries(
-      ...parsedPricing,
-      summarySnapshot?.pricing ?? null,
-      summarizeEntryMissingPricing(summaryEntries),
+      trendUsesHistorical && historicalTrendParsed
+        ? {
+            hasMissingPricing: historicalTrendParsed.hasMissingPricing,
+            unpricedModels: historicalTrendParsed.unpricedModels,
+          }
+        : null,
       trendReady ? summarizeEntryMissingPricing(trendEntries) : null
     );
   }, [
-    summaryQueryParsed,
-    trendQueryParsed,
-    summarySnapshot,
-    summaryEntries,
-    trendEntries,
+    isCombined,
+    combinedParsed,
+    trendUsesHistorical,
+    historicalTrendParsed,
     trendReady,
+    trendEntries,
   ]);
+
+  const mainPricing = useMemo(
+    () =>
+      mergeMissingPricingSummaries(
+        summarySnapshot?.pricing ?? null,
+        summarizeEntryMissingPricing(summaryEntries),
+        trendSourcePricing
+      ),
+    [summarySnapshot, summaryEntries, trendSourcePricing]
+  );
 
   const heatmapPartialInputWarnings = useMemo(
     () => collectPartialInputWarnings([heatmapResult]),
@@ -586,17 +695,26 @@ function DashboardContent({
   const selectedDayDetail = useMemo<DayDetail | null>(() => {
     if (detailTarget?.kind !== 'day') return null;
     const date = detailTarget.date;
+    // Future dates never open or drill down.
+    if (!isValidIsoDate(date) || date > today) return null;
 
+    // Current-month dates prefer the displayed summary snapshot.
     if (summaryReady && date >= monthStart && date <= today) {
       return buildDayDetail(
         date,
         summaryEntries.filter((entry) => entry.date === date)
       );
     }
-    if (trendReady && date >= fromDate && date <= toDate) {
+    if (trendReady && effectiveTrend && date >= effectiveTrend.from && date <= effectiveTrend.to) {
+      // Split historical dates use the historical query entries; combined
+      // queries have one result covering the whole effective trend range.
+      const sourceEntries =
+        !isCombined && date < monthStart && trendUsesHistorical
+          ? historicalTrendEntries
+          : trendEntries;
       return buildDayDetail(
         date,
-        trendEntries.filter((entry) => entry.date === date)
+        sourceEntries.filter((entry) => entry.date === date)
       );
     }
     if (heatmapReady && date >= heatmapSinceDate && date <= today) {
@@ -614,8 +732,10 @@ function DashboardContent({
     today,
     trendReady,
     trendEntries,
-    fromDate,
-    toDate,
+    historicalTrendEntries,
+    trendUsesHistorical,
+    isCombined,
+    effectiveTrend,
     heatmapReady,
     heatmapEntries,
     heatmapSinceDate,
@@ -632,9 +752,13 @@ function DashboardContent({
     }
   }, [detailTarget, selectedDayDetail, selectedMonthDetail]);
 
-  const openDayDetail = useCallback((date: string) => {
-    setDetailTarget({ kind: 'day', date });
-  }, []);
+  const openDayDetail = useCallback(
+    (date: string) => {
+      if (!isValidIsoDate(date) || date > today) return;
+      setDetailTarget({ kind: 'day', date });
+    },
+    [today]
+  );
 
   const openMonthDetail = useCallback(() => {
     setDetailTarget({ kind: 'month' });
@@ -647,23 +771,29 @@ function DashboardContent({
   const handleRangePresetChange = useCallback(
     (preset: RangePreset) => {
       if (preset === 'custom' && (!isValidIsoDate(customSince) || !isValidIsoDate(customUntil))) {
-        onFiltersChange({ rangePreset: preset, customSince: fromDate, customUntil: toDate });
+        onFiltersChange({
+          rangePreset: preset,
+          customSince: requestedFromDate,
+          customUntil: requestedToDate,
+        });
         return;
       }
       onFiltersChange({ rangePreset: preset });
     },
-    [customSince, customUntil, fromDate, toDate, onFiltersChange]
+    [customSince, customUntil, requestedFromDate, requestedToDate, onFiltersChange]
   );
 
   const handleSelectBucket = useCallback(
     (date: string) => {
+      if (!effectiveTrend) return;
       if (granularity === 'daily') {
+        if (date < effectiveTrend.from || date > effectiveTrend.to) return;
         openDayDetail(date);
         return;
       }
       const intersection = getBucketIntersection(date, granularity, {
-        from: fromDate,
-        to: toDate,
+        from: effectiveTrend.from,
+        to: effectiveTrend.to,
       });
       if (!intersection) return;
       onFiltersChange({
@@ -673,19 +803,19 @@ function DashboardContent({
         granularity: 'daily',
       });
     },
-    [granularity, fromDate, toDate, onFiltersChange, openDayDetail]
+    [granularity, effectiveTrend, onFiltersChange, openDayDetail]
   );
 
   const openFullReport = useCallback(() => {
     const params = new URLSearchParams();
     params.set('agent', quickAgent);
     params.set('period', 'daily');
-    params.set('since', fromDate);
-    params.set('until', toDate);
+    params.set('since', requestedFromDate);
+    params.set('until', requestedToDate);
     navigate(`/reports?${params.toString()}`);
-  }, [navigate, quickAgent, fromDate, toDate]);
+  }, [navigate, quickAgent, requestedFromDate, requestedToDate]);
 
-  const refreshingAll = summaryQueryLoading || trendQueryLoading || heatmapBusy;
+  const refreshingAll = summaryQueryLoading || historicalLoading || heatmapBusy;
 
   const handleHeatmapRefresh = useCallback(() => {
     setHeatmapLoaded(true);
@@ -729,7 +859,7 @@ function DashboardContent({
       void combinedRefresh();
     } else {
       void summaryRefresh();
-      void trendRefresh();
+      if (trendUsesHistorical) void historicalRefresh();
     }
     if (heatmapLoaded) void heatmapRefresh();
   }, [
@@ -738,13 +868,45 @@ function DashboardContent({
     isCombined,
     combinedRefresh,
     summaryRefresh,
-    trendRefresh,
+    trendUsesHistorical,
+    historicalRefresh,
     heatmapRefresh,
     heatmapLoaded,
   ]);
 
+  // Retry the trend card by refreshing only the required sources that are
+  // currently missing/errored (summary snapshot or historical query).
+  const retryTrend = useCallback(() => {
+    if (isCombined) {
+      void combinedRefresh();
+      return;
+    }
+    if (trendUsesSummary && (summarySnapshot === null || summaryQueryError !== null)) {
+      void summaryRefresh();
+    }
+    if (
+      trendUsesHistorical &&
+      (historicalStatus === 'error' || historicalError !== null)
+    ) {
+      void historicalRefresh();
+    }
+  }, [
+    isCombined,
+    combinedRefresh,
+    trendUsesSummary,
+    summarySnapshot,
+    summaryQueryError,
+    summaryRefresh,
+    trendUsesHistorical,
+    historicalStatus,
+    historicalError,
+    historicalRefresh,
+  ]);
+
   // Header time always belongs to the displayed summary snapshot (combined
-  // main snapshot or split summary snapshot). Never mix with trend/heatmap.
+  // main snapshot or split summary snapshot). Trend card time uses the same
+  // snapshot timestamp when the range intersects the current month, or the
+  // historical query's own timestamp for pure historical ranges.
   const headerLastUpdated = summarySnapshot?.timestamp ?? null;
   const lastUpdatedText =
     headerLastUpdated !== null
@@ -828,17 +990,17 @@ function DashboardContent({
   );
 
   const actualRangeLabel =
-    fromDate === toDate
-      ? formatDisplayDate(language, fromDate)
-      : `${formatDisplayDate(language, fromDate)} – ${formatDisplayDate(language, toDate)}`;
+    requestedFromDate === requestedToDate
+      ? formatDisplayDate(language, requestedFromDate)
+      : `${formatDisplayDate(language, requestedFromDate)} – ${formatDisplayDate(language, requestedToDate)}`;
   const rangeSummary = `${rangePresetLabels[rangePreset]} · ${actualRangeLabel}`;
   const rangeProblemText =
     resolvedRange.problem === 'incompleteCustom'
       ? t('dashboard.range.incompleteCustom')
       : resolvedRange.problem === 'reversedCustom'
         ? t('dashboard.range.reversedCustom', {
-            from: formatDisplayDate(language, fromDate),
-            to: formatDisplayDate(language, toDate),
+            from: formatDisplayDate(language, requestedFromDate),
+            to: formatDisplayDate(language, requestedToDate),
           })
         : null;
 
@@ -1003,13 +1165,13 @@ function DashboardContent({
             <div className="card-title">{t('dashboard.usageOverview')}</div>
             <div className="card-header-actions">
               <span className="cache-timestamp">{rangeSummary}</span>
-              {trendReady && trendQueryLastUpdated !== null && (
+              {trendReady && trendLastUpdated !== null && (
                 <span
                   className="cache-timestamp"
-                  title={new Date(trendQueryLastUpdated).toLocaleString(language)}
+                  title={new Date(trendLastUpdated).toLocaleString(language)}
                 >
                   {t('common.updated', {
-                    time: relativeTime(trendQueryLastUpdated, language),
+                    time: relativeTime(trendLastUpdated, language),
                   })}
                 </span>
               )}
@@ -1120,12 +1282,12 @@ function DashboardContent({
             </p>
           )}
 
-          {trendReady && trendQueryError && (
+          {trendReady && trendError && (
             <ReportErrorState
               message={t('dashboard.error.refreshFailed')}
-              detail={describeReportFailure(trendQueryError, t)}
-              retrying={trendQueryLoading}
-              onRetry={() => void refreshTrendQuery()}
+              detail={describeReportFailure(trendError, t)}
+              retrying={trendBusy}
+              onRetry={retryTrend}
             />
           )}
 
@@ -1136,16 +1298,26 @@ function DashboardContent({
           ) : trendStatus === 'error' ? (
             <ReportErrorState
               message={t('dashboard.error.title')}
-              detail={describeReportFailure(trendQueryError, t)}
-              retrying={trendQueryLoading}
-              onRetry={() => void refreshTrendQuery()}
+              detail={describeReportFailure(trendError, t)}
+              retrying={trendBusy}
+              onRetry={retryTrend}
             />
-          ) : fromDate === toDate && singleDayDetail ? (
+          ) : !effectiveTrend ? (
+            <div className="empty-state">
+              <div className="empty-state-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 3v18h18" />
+                  <path d="M7 14l3-4 3 3 5-7" />
+                </svg>
+              </div>
+              <h3>{t('chart.noDataTrend')}</h3>
+            </div>
+          ) : effectiveTrend.from === effectiveTrend.to && singleDayDetail ? (
             <div className="chart-main day-detail-inline">
               <div className="day-detail-inline-header">
                 <div className="card-title">{t('dashboard.dayDetail.title')}</div>
                 <span className="cache-timestamp">
-                  {formatDisplayDate(language, fromDate)}
+                  {formatDisplayDate(language, effectiveTrend.from)}
                 </span>
               </div>
               <DayDetailContent detail={singleDayDetail} />
@@ -1193,8 +1365,8 @@ function DashboardContent({
                   <LineChart
                     entries={chartEntries}
                     height={360}
-                    fromDate={fromDate}
-                    toDate={toDate}
+                    fromDate={effectiveTrend.from}
+                    toDate={effectiveTrend.to}
                     granularity={granularity}
                     metric={metric}
                     today={today}
@@ -1214,8 +1386,8 @@ function DashboardContent({
                             granularity: granularityLabels[granularity],
                           })
                     }
-                    fromDate={fromDate}
-                    toDate={toDate}
+                    fromDate={effectiveTrend.from}
+                    toDate={effectiveTrend.to}
                     granularity={granularity}
                     metric={metric}
                     today={today}

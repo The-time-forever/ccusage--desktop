@@ -82,9 +82,7 @@ export function beginQueryRefresh(
 }
 
 export function applyQuerySuccess(
-  _state: ReportQueryState,
   key: string,
-  _autoFetch: boolean,
   result: CliExecutionResult,
   timestamp: number
 ): ReportQueryState {

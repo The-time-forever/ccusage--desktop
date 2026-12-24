@@ -4,9 +4,14 @@
  *
  * Recomputed on:
  * - a timer scheduled for the next local midnight (rescheduled after firing),
- * - window focus / visibility becoming visible,
+ * - window focus / visibility becoming visible (date check only; an unchanged
+ *   date returns the same string, keeping query keys stable so no fetch runs),
  * - the main-process `window:resumed` event (show/restore/system resume),
  * - explicit `recheckToday()` (used by manual refresh before any fetch).
+ *
+ * Focus/visibility only detects real local-day rollover; automatic data
+ * refresh on tray/system resume lives in useCachedReport's `window.onResumed`
+ * listener. When the date does change, new query keys trigger the fetch.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getTodayLocalDate, nextMidnightTimerDelay } from '@renderer/utils/date-range';
