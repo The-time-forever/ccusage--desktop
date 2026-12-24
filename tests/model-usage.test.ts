@@ -11,7 +11,7 @@ import {
   summarizeModelTokenCoverage,
 } from '@renderer/utils/model-usage';
 import { buildDayDetail, buildMonthDetail } from '@renderer/utils/day-detail';
-import { makeEntry, makeModel, tEn } from './fixtures';
+import { makeEntry, makeModel, tEn, tZh } from './fixtures';
 
 describe('resolveModelTokens', () => {
   it('prefers a finite kernel totalTokens over components and reasoning', () => {
@@ -423,6 +423,62 @@ describe('summarizeModelTokenCoverage', () => {
         tEn
       )
     ).toBe('Model breakdowns total 120% of recorded tokens.');
+  });
+
+  it('distinguishes missing entry totals from zero recorded totals with model tokens', () => {
+    expect(tEn('modelCoverage.exceedsZero')).toBe(
+      'Model tokens exceed recorded entry totals.'
+    );
+    expect(tZh('modelCoverage.exceedsZero')).toBe('模型 Token 超过记录总量。');
+
+    const missingTotalEntry = makeEntry({
+      date: '2026-12-07',
+      totalTokens: 0,
+      modelBreakdowns: [
+        makeModel({
+          modelName: 'model-a',
+          totalTokens: 40,
+          inputTokens: 20,
+          outputTokens: 20,
+          cost: 1,
+        }),
+      ],
+    });
+    delete (missingTotalEntry as Partial<DayEntry>).totalTokens;
+    const missingCoverage = summarizeModelTokenCoverage([missingTotalEntry]);
+    expect(missingCoverage.modelTokens).toBe(40);
+    expect(missingCoverage.totalTokens).toBeNull();
+    expect(missingCoverage.ratio).toBeNull();
+    expect(describeModelTokenCoverage(missingCoverage, tEn)).toBe(
+      'No entry token totals recorded. Some entries lack a recorded token total.'
+    );
+
+    const zeroRecordedEntry = makeEntry({
+      date: '2026-12-08',
+      totalTokens: 0,
+      modelBreakdowns: [
+        makeModel({
+          modelName: 'model-a',
+          totalTokens: 40,
+          inputTokens: 20,
+          outputTokens: 20,
+          cost: 1,
+        }),
+      ],
+    });
+    const zeroRecordedCoverage = summarizeModelTokenCoverage([zeroRecordedEntry]);
+    expect(zeroRecordedCoverage.modelTokens).toBe(40);
+    expect(zeroRecordedCoverage.totalTokens).toBe(0);
+    expect(zeroRecordedCoverage.ratio).toBeNull();
+    expect(describeModelTokenCoverage(zeroRecordedCoverage, tEn)).toBe(
+      'Model tokens exceed recorded entry totals.'
+    );
+    expect(describeModelTokenCoverage(zeroRecordedCoverage, tEn)).not.toContain(
+      'No entry token totals recorded.'
+    );
+    expect(describeModelTokenCoverage(zeroRecordedCoverage, tZh)).toBe(
+      '模型 Token 超过记录总量。'
+    );
   });
 });
 

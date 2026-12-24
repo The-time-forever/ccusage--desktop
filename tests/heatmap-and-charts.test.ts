@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { buildChartTheme } from '@renderer/utils/chart-theme';
-import { buildHeatMapGrid, heatMapDateAt } from '@renderer/utils/heatmap-grid';
+import {
+  buildHeatMapGrid,
+  getInitialHeatMapActiveDate,
+  heatMapDateAt,
+  listVisibleHeatMapDates,
+  moveHeatMapActiveDate,
+} from '@renderer/utils/heatmap-grid';
 import { buildLineChartOption } from '@renderer/utils/line-chart-option';
 import { makeEntry, tEn } from './fixtures';
 
@@ -147,6 +153,107 @@ describe('heatmap-grid', () => {
     expect(buildHeatMapGrid([{ date: '' }, { date: null }])).toBeNull();
     expect(buildHeatMapGrid([{ date: '2026-12-09' }], '2026-12-20', '2026-12-07')).toBeNull();
     expect(buildHeatMapGrid([], 'bad', '2026-12-07')).toBeNull();
+  });
+
+  it('lists visible in-window dates including zero-usage days and excludes padding', () => {
+    const grid = buildHeatMapGrid([{ date: '2026-12-08' }], '2026-12-07', '2026-12-20');
+    const allVisible = listVisibleHeatMapDates(grid, 0, 3);
+    expect(allVisible).toHaveLength(14);
+    expect(allVisible[0]).toBe('2026-12-07');
+    expect(allVisible[allVisible.length - 1]).toBe('2026-12-20');
+    // 2026-12-15 has no entry but is a normal in-window date.
+    expect(allVisible).toContain('2026-12-15');
+    expect(allVisible).not.toContain('2026-12-06');
+    expect(allVisible).not.toContain('2026-12-21');
+
+    // Cropping to the latest columns drops earlier dates and their padding.
+    expect(listVisibleHeatMapDates(grid, 2, 1)).toEqual(['2026-12-20']);
+    expect(listVisibleHeatMapDates(grid, 1, 1)).toEqual([
+      '2026-12-13',
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+      '2026-12-17',
+      '2026-12-18',
+      '2026-12-19',
+    ]);
+    expect(listVisibleHeatMapDates(grid, 0, 1)).toEqual([
+      '2026-12-07',
+      '2026-12-08',
+      '2026-12-09',
+      '2026-12-10',
+      '2026-12-11',
+      '2026-12-12',
+    ]);
+    expect(listVisibleHeatMapDates(grid, 1, 2)).toEqual([
+      '2026-12-13',
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+      '2026-12-17',
+      '2026-12-18',
+      '2026-12-19',
+      '2026-12-20',
+    ]);
+
+    expect(listVisibleHeatMapDates(null, 0, 3)).toEqual([]);
+    expect(listVisibleHeatMapDates(grid, 0, 0)).toEqual([]);
+    expect(listVisibleHeatMapDates(grid, -5, 1)).toEqual([
+      '2026-12-07',
+      '2026-12-08',
+      '2026-12-09',
+      '2026-12-10',
+      '2026-12-11',
+      '2026-12-12',
+    ]);
+  });
+
+  it('chooses the initial active date and resets it after a resize hides it', () => {
+    const grid = buildHeatMapGrid([{ date: '2026-12-08' }], '2026-12-07', '2026-12-20');
+    expect(getInitialHeatMapActiveDate(grid, 0, 3)).toBe('2026-12-20');
+    expect(getInitialHeatMapActiveDate(grid, 0, 1)).toBe('2026-12-12');
+    expect(getInitialHeatMapActiveDate(grid, 1, 1)).toBe('2026-12-19');
+    expect(getInitialHeatMapActiveDate(grid, 2, 1)).toBe('2026-12-20');
+
+    // A visible preferred date stays active; a hidden one falls back to the
+    // latest visible in-window date after the resize.
+    expect(getInitialHeatMapActiveDate(grid, 0, 3, '2026-12-10')).toBe('2026-12-10');
+    expect(getInitialHeatMapActiveDate(grid, 1, 1, '2026-12-15')).toBe('2026-12-15');
+    expect(getInitialHeatMapActiveDate(grid, 2, 1, '2026-12-15')).toBe('2026-12-20');
+    expect(getInitialHeatMapActiveDate(grid, 0, 1, '2026-12-20')).toBe('2026-12-12');
+    expect(getInitialHeatMapActiveDate(null, 0, 1)).toBeNull();
+    expect(getInitialHeatMapActiveDate(grid, 0, 0)).toBeNull();
+  });
+
+  it('moves the active date with arrows while skipping padding and cropped columns', () => {
+    const grid = buildHeatMapGrid([{ date: '2026-12-08' }], '2026-12-07', '2026-12-20');
+    expect(moveHeatMapActiveDate(grid, 0, 3, '2026-12-07', 'ArrowRight')).toBe('2026-12-08');
+    expect(moveHeatMapActiveDate(grid, 0, 3, '2026-12-07', 'ArrowLeft')).toBe('2026-12-07');
+    expect(moveHeatMapActiveDate(grid, 0, 3, '2026-12-07', 'ArrowDown')).toBe('2026-12-14');
+    expect(moveHeatMapActiveDate(grid, 0, 3, '2026-12-14', 'ArrowUp')).toBe('2026-12-07');
+    expect(moveHeatMapActiveDate(grid, 0, 3, '2026-12-20', 'ArrowRight')).toBe('2026-12-20');
+    expect(moveHeatMapActiveDate(grid, 0, 3, '2026-12-20', 'ArrowDown')).toBe('2026-12-20');
+    expect(moveHeatMapActiveDate(grid, 0, 3, '2026-12-20', 'ArrowLeft')).toBe('2026-12-19');
+    expect(moveHeatMapActiveDate(grid, 0, 3, '2026-12-20', 'ArrowUp')).toBe('2026-12-13');
+
+    // Cropped to the newest columns: earlier dates are unreachable, and top
+    // arrows that would leave the visible window clamp to the current date.
+    expect(moveHeatMapActiveDate(grid, 1, 2, '2026-12-13', 'ArrowLeft')).toBe('2026-12-13');
+    expect(moveHeatMapActiveDate(grid, 1, 2, '2026-12-20', 'ArrowUp')).toBe('2026-12-13');
+    expect(moveHeatMapActiveDate(grid, 1, 2, '2026-12-19', 'ArrowDown')).toBe('2026-12-19');
+    expect(moveHeatMapActiveDate(grid, 2, 1, '2026-12-20', 'ArrowLeft')).toBe('2026-12-20');
+
+    // Leading padding in the first column is never a target.
+    const padded = buildHeatMapGrid([], '2026-01-01', '2026-01-31');
+    expect(heatMapDateAt(padded, 0, 3)).toBeNull();
+    expect(moveHeatMapActiveDate(padded, 0, 5, '2026-01-01', 'ArrowLeft')).toBe('2026-01-01');
+    expect(moveHeatMapActiveDate(padded, 0, 5, '2026-01-01', 'ArrowUp')).toBe('2026-01-01');
+    expect(moveHeatMapActiveDate(padded, 0, 5, '2026-01-01', 'ArrowDown')).toBe('2026-01-08');
+
+    expect(moveHeatMapActiveDate(grid, 0, 3, '2026-12-10', 'Enter')).toBe('2026-12-10');
+    expect(moveHeatMapActiveDate(grid, 0, 3, '2099-01-01', 'ArrowLeft')).toBe('2026-12-19');
+    expect(moveHeatMapActiveDate(null, 0, 3, '2026-12-10', 'ArrowLeft')).toBeNull();
+    expect(moveHeatMapActiveDate(grid, 0, 0, '2026-12-10', 'ArrowLeft')).toBeNull();
   });
 });
 

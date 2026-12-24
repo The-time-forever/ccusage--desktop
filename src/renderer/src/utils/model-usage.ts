@@ -401,6 +401,8 @@ export function describeModelTokenCoverage(
         ? t('modelCoverage.exceeds', { percent })
         : t('modelCoverage.partial', { percent })
     );
+  } else if (coverage.totalTokens === 0 && coverage.modelTokens > 0) {
+    parts.push(t('modelCoverage.exceedsZero'));
   } else {
     parts.push(t('modelCoverage.unknown'));
   }

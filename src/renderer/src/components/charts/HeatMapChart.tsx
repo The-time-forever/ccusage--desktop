@@ -4,7 +4,13 @@ import {
   buildCalendarHeatMapData,
   formatNumber,
 } from '@renderer/utils/chart-helpers';
-import { buildHeatMapGrid, heatMapDateAt } from '@renderer/utils/heatmap-grid';
+import {
+  buildHeatMapGrid,
+  getInitialHeatMapActiveDate,
+  heatMapDateAt,
+  listVisibleHeatMapDates,
+  moveHeatMapActiveDate,
+} from '@renderer/utils/heatmap-grid';
 import { useI18n } from '@renderer/i18n';
 import { getWeekdayLabels } from '@renderer/i18n/format';
 import { useChartTheme } from '@renderer/utils/chart-theme';
@@ -76,18 +82,28 @@ export default function HeatMapChart({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [availableWidth, setAvailableWidth] = useState(0);
+  const restoreFocusOnResizeRef = useRef(false);
+  const hasCells = cells.length > 0;
 
   // Track the grid area's width so the visible slice follows the card as it
-  // resizes. useLayoutEffect avoids painting the full-year grid first.
+  // resizes. useLayoutEffect avoids painting the full-year grid first. Capture
+  // whether a cell owned focus before the resize so the roving active cell can
+  // reclaim focus after its column is cropped away. Re-attach when the chart
+  // transitions out of the empty state, since the container mounts then.
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const update = () => setAvailableWidth(el.clientWidth);
+    const update = () => {
+      restoreFocusOnResizeRef.current = Boolean(
+        containerRef.current && containerRef.current.contains(document.activeElement)
+      );
+      setAvailableWidth(el.clientWidth);
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [hasCells]);
 
   // Crop to the most recent weeks that fit. When the card is wide enough for
   // the full year, every column is shown.
@@ -121,6 +137,75 @@ export default function HeatMapChart({
     date: string;
     value: number;
   } | null>(null);
+
+  const visibleDates = useMemo(
+    () => listVisibleHeatMapDates(grid, startCol, visibleCols),
+    [grid, startCol, visibleCols]
+  );
+  const visibleDateSet = useMemo(() => new Set(visibleDates), [visibleDates]);
+  const fallbackActiveDate = useMemo(
+    () => getInitialHeatMapActiveDate(grid, startCol, visibleCols),
+    [grid, startCol, visibleCols]
+  );
+  const [activeDateState, setActiveDateState] = useState<string | null>(null);
+  const activeDate =
+    activeDateState !== null && visibleDateSet.has(activeDateState)
+      ? activeDateState
+      : fallbackActiveDate;
+  const cellRefs = useRef(new Map<string, SVGRectElement>());
+
+  // Roving tabindex: keep exactly one visible in-window date tabbable. If a
+  // resize hides the active column (or on first mount), move the active date
+  // to the latest visible cell and restore focus when the grid owned it.
+  useLayoutEffect(() => {
+    const shouldRestoreFocus = restoreFocusOnResizeRef.current;
+    restoreFocusOnResizeRef.current = false;
+    if (activeDateState === activeDate) return;
+    setActiveDateState(activeDate);
+    if (shouldRestoreFocus && activeDate) {
+      cellRefs.current.get(activeDate)?.focus();
+    }
+  }, [activeDate, activeDateState, availableWidth]);
+
+  const setCellRef = useCallback((date: string, node: SVGRectElement | null) => {
+    if (node) cellRefs.current.set(date, node);
+    else cellRefs.current.delete(date);
+  }, []);
+
+  const handleCellFocus = useCallback((date: string) => {
+    setActiveDateState(date);
+  }, []);
+
+  const handleCellKeyDown = useCallback(
+    (event: React.KeyboardEvent<SVGRectElement>, date: string) => {
+      if (!onSelectDate) return;
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        setActiveDateState(date);
+        onSelectDate(date);
+        return;
+      }
+      if (
+        event.key === 'ArrowLeft' ||
+        event.key === 'ArrowRight' ||
+        event.key === 'ArrowUp' ||
+        event.key === 'ArrowDown'
+      ) {
+        event.preventDefault();
+        const target = moveHeatMapActiveDate(
+          grid,
+          startCol,
+          visibleCols,
+          activeDate ?? date,
+          event.key
+        );
+        if (!target) return;
+        setActiveDateState(target);
+        cellRefs.current.get(target)?.focus();
+      }
+    },
+    [activeDate, grid, onSelectDate, startCol, visibleCols]
+  );
 
   const handleMouseMove = useCallback(
     (e: React.MouseEvent<SVGSVGElement>) => {
@@ -233,15 +318,19 @@ export default function HeatMapChart({
                 const y = MONTH_LABEL_HEIGHT + TOP_PADDING + row * COL_WIDTH;
                 const fill = colorFor(val, maxValue, chartTheme.heatmapColors);
                 // Every in-window date (including confirmed zero-usage days)
-                // is selectable; padding outside the window stays inert.
-                const clickable = Boolean(date && onSelectDate);
-                // Non-zero cells keep their existing keyboard/ARIA behavior;
-                // zero-usage days are mouse-clickable without adding tab stops.
-                const keyboardClickable = Boolean(cell && onSelectDate);
+                // is selectable and keyboard accessible; padding outside the
+                // window stays inert. Roving tabindex keeps one tab stop.
+                const interactive = Boolean(date && onSelectDate);
+                const isActive = interactive && date === activeDate;
 
                 return (
                   <g key={`cell-${col}-${row}`}>
                     <rect
+                      ref={
+                        interactive && date
+                          ? (node) => setCellRef(date, node)
+                          : undefined
+                      }
                       x={x}
                       y={y}
                       width={CELL_SIZE}
@@ -251,27 +340,31 @@ export default function HeatMapChart({
                       fill={fill}
                       stroke={chartTheme.elevatedBackground}
                       strokeWidth={1}
-                      role={keyboardClickable ? 'button' : undefined}
-                      tabIndex={keyboardClickable ? 0 : undefined}
+                      role={interactive ? 'button' : undefined}
+                      tabIndex={interactive ? (isActive ? 0 : -1) : undefined}
                       aria-label={
-                        keyboardClickable && cell
-                          ? `${cell.date}: ${formatNumber(cell.value)} ${t('chart.tokensUnit')}`
+                        interactive && date
+                          ? `${date}: ${formatNumber(val)} ${t('chart.tokensUnit')}`
                           : undefined
                       }
-                      style={clickable ? { cursor: 'pointer' } : undefined}
+                      data-heatmap-date={interactive && date ? date : undefined}
+                      style={interactive ? { cursor: 'pointer' } : undefined}
+                      onFocus={
+                        interactive && date
+                          ? () => handleCellFocus(date)
+                          : undefined
+                      }
                       onClick={
-                        clickable && date
-                          ? () => onSelectDate?.(date)
+                        interactive && date
+                          ? () => {
+                              setActiveDateState(date);
+                              onSelectDate?.(date);
+                            }
                           : undefined
                       }
                       onKeyDown={
-                        keyboardClickable
-                          ? (event) => {
-                              if (event.key === 'Enter' || event.key === ' ') {
-                                event.preventDefault();
-                                if (cell) onSelectDate?.(cell.date);
-                              }
-                            }
+                        interactive && date
+                          ? (event) => handleCellKeyDown(event, date)
                           : undefined
                       }
                     />
