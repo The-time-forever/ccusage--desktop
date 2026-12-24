@@ -29,13 +29,7 @@ export default function MonthDetailDialog({
   return (
     <Modal title={t('dashboard.monthDetail.title')} subtitle={rangeLabel} onClose={onClose}>
       <DetailSummary
-        totalTokens={detail.totalTokens}
-        cost={detail.cost}
-        inputTokens={detail.inputTokens}
-        outputTokens={detail.outputTokens}
-        cacheReadTokens={detail.cacheReadTokens}
-        cacheCreationTokens={detail.cacheCreationTokens}
-        cacheHitRate={detail.cacheHitRate}
+        detail={detail}
         activeDays={detail.activeDays}
         hasMissingPricing={detail.hasMissingPricing}
         unpricedModels={detail.unpricedModels}

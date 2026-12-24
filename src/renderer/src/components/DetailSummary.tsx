@@ -10,7 +10,7 @@ import {
 import DetailMetric from './DetailMetric';
 import ReportWarningState from './ReportWarningState';
 
-export interface DetailSummaryGridProps {
+export interface DetailSummaryData {
   totalTokens: NumericField;
   cost: NumericField;
   inputTokens: NumericField;
@@ -18,19 +18,23 @@ export interface DetailSummaryGridProps {
   cacheReadTokens: NumericField;
   cacheCreationTokens: NumericField;
   cacheHitRate: CacheHitRate;
+}
+
+export interface DetailSummaryGridProps {
+  detail: DetailSummaryData;
   activeDays?: number;
 }
 
-export function DetailSummaryGrid({
-  totalTokens,
-  cost,
-  inputTokens,
-  outputTokens,
-  cacheReadTokens,
-  cacheCreationTokens,
-  cacheHitRate,
-  activeDays,
-}: DetailSummaryGridProps) {
+export function DetailSummaryGrid({ detail, activeDays }: DetailSummaryGridProps) {
+  const {
+    totalTokens,
+    cost,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheCreationTokens,
+    cacheHitRate,
+  } = detail;
   const { t } = useI18n();
   const missing = t('common.notAvailable');
   const cacheHitHint =
@@ -89,15 +93,16 @@ export interface DetailSummaryProps extends DetailSummaryGridProps {
 }
 
 export function DetailSummary({
+  detail,
+  activeDays,
   hasMissingPricing,
   unpricedModels,
-  ...gridProps
 }: DetailSummaryProps) {
   const { t } = useI18n();
 
   return (
     <>
-      <DetailSummaryGrid {...gridProps} />
+      <DetailSummaryGrid detail={detail} activeDays={activeDays} />
       <p className="breakdown-formula">{t('dashboard.breakdown.cacheHitFormula')}</p>
       {hasMissingPricing && (
         <div className="report-warning-stack">

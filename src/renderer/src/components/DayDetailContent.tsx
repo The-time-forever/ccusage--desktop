@@ -24,13 +24,7 @@ export default function DayDetailContent({ detail }: DayDetailContentProps) {
   return (
     <>
       <DetailSummary
-        totalTokens={detail.totalTokens}
-        cost={detail.cost}
-        inputTokens={detail.inputTokens}
-        outputTokens={detail.outputTokens}
-        cacheReadTokens={detail.cacheReadTokens}
-        cacheCreationTokens={detail.cacheCreationTokens}
-        cacheHitRate={detail.cacheHitRate}
+        detail={detail}
         hasMissingPricing={detail.hasMissingPricing}
         unpricedModels={detail.unpricedModels}
       />
