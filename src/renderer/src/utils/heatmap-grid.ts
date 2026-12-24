@@ -79,3 +79,79 @@ export function heatMapDateAt(
   if (date < grid.firstDate || date > grid.lastDate) return null;
   return date;
 }
+
+/**
+ * Enumerate every in-window date inside the visible column slice, in
+ * chronological order (the same col-major order as the rendered grid).
+ * Padding cells before `firstDate`/after `lastDate` are excluded; zero-usage
+ * days are data-independent and therefore included.
+ */
+export function listVisibleHeatMapDates(
+  grid: HeatMapGrid | null,
+  startCol: number,
+  visibleCols: number
+): string[] {
+  if (!grid || grid.totalCols <= 0) return [];
+  if (!Number.isFinite(startCol) || !Number.isFinite(visibleCols)) return [];
+  const start = Math.max(0, Math.min(grid.totalCols, Math.trunc(startCol)));
+  const count = Math.max(0, Math.trunc(visibleCols));
+  const end = Math.min(grid.totalCols, start + count);
+  if (start >= end) return [];
+
+  const dates: string[] = [];
+  for (let col = start; col < end; col++) {
+    for (let row = 0; row < 7; row++) {
+      const date = heatMapDateAt(grid, col, row);
+      if (date) dates.push(date);
+    }
+  }
+  return dates;
+}
+
+/**
+ * Pick the roving-tabindex active date for the visible slice. The preferred
+ * date is kept when it is still visible; otherwise (initial mount, resize that
+ * cropped the column away) fall back to the latest visible in-window date.
+ */
+export function getInitialHeatMapActiveDate(
+  grid: HeatMapGrid | null,
+  startCol: number,
+  visibleCols: number,
+  preferredDate?: string | null
+): string | null {
+  const dates = listVisibleHeatMapDates(grid, startCol, visibleCols);
+  if (dates.length === 0) return null;
+  if (preferredDate && dates.includes(preferredDate)) return preferredDate;
+  return dates[dates.length - 1];
+}
+
+const HEATMAP_DAY_DELTAS: Record<string, number> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+  ArrowUp: -7,
+  ArrowDown: 7,
+};
+
+/**
+ * Move the roving active date with arrow keys: left/right shift one day,
+ * up/down shift one week. The target must stay inside the visible in-window
+ * date set, so padding cells and cropped columns are never reached; at a
+ * boundary the current date is clamped in place.
+ */
+export function moveHeatMapActiveDate(
+  grid: HeatMapGrid | null,
+  startCol: number,
+  visibleCols: number,
+  currentDate: string | null | undefined,
+  key: string
+): string | null {
+  const dates = listVisibleHeatMapDates(grid, startCol, visibleCols);
+  if (dates.length === 0) return null;
+  const current = currentDate && dates.includes(currentDate)
+    ? currentDate
+    : dates[dates.length - 1];
+  const delta = HEATMAP_DAY_DELTAS[key];
+  if (delta === undefined) return current;
+  const target = addDays(current, delta);
+  return dates.includes(target) ? target : current;
+}

@@ -33,14 +33,40 @@ function normalizeAgentId(value: unknown): string | null {
   return agent;
 }
 
-function normalizeSupportedAgents(supportedAgents: readonly string[] | undefined): string[] {
-  const source = supportedAgents ?? AVAILABLE_AGENTS;
+export interface NormalizeSupportedAgentsOptions {
+  /**
+   * IPC callers treat an empty/invalid kernel response as "fall back to the
+   * static list"; rankings must keep an explicit `[]` as empty.
+   */
+  fallbackWhenEmpty?: boolean;
+}
+
+/**
+ * Trim, drop blank/`all` entries, and de-duplicate supported agent ids while
+ * preserving the caller's order. `undefined`/non-array input falls back to
+ * `AVAILABLE_AGENTS`; an explicit empty array stays empty unless the caller
+ * opts into `fallbackWhenEmpty`.
+ */
+export function normalizeSupportedAgents(
+  supportedAgents: unknown,
+  options: NormalizeSupportedAgentsOptions = {}
+): string[] {
+  const source: readonly unknown[] = Array.isArray(supportedAgents)
+    ? supportedAgents
+    : AVAILABLE_AGENTS;
+  const agents: string[] = [];
   const seen = new Set<string>();
   for (const value of source) {
     const agent = normalizeAgentId(value);
-    if (agent) seen.add(agent);
+    if (agent && !seen.has(agent)) {
+      seen.add(agent);
+      agents.push(agent);
+    }
   }
-  return [...seen];
+  if (agents.length === 0 && options.fallbackWhenEmpty) {
+    return normalizeSupportedAgents(AVAILABLE_AGENTS);
+  }
+  return agents;
 }
 
 function agentRowCost(row: AgentBreakdown): number | undefined {
@@ -66,15 +92,25 @@ function incompleteResult(supportedAgents: string[]): AgentRankingResult {
   };
 }
 
+function isAgentRowObject(value: unknown): value is AgentBreakdown {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Aggregate per-agent usage over the supplied trend-range entries.
  *
- * The ranking is only marked complete when every entry with positive
- * `totalTokens` carries an `agents` array whose valid per-agent token totals
- * cover the entry total exactly. Any missing/malformed breakdown hides the
- * ranking instead of showing an undercount. Agents named `all`, empty, or
- * malformed identifiers are ignored; tokens from dropped rows still have to be
- * accounted for by the coverage check or the result stays incomplete.
+ * The ranking is only marked complete when every entry carries a finite
+ * non-negative `totalTokens`, and:
+ * - positive-total entries include an `agents` array whose finite, non-negative
+ *   per-agent totals cover `entry.totalTokens` (within epsilon);
+ * - zero-total entries (when `agents` is present) contain only zero-token,
+ *   well-formed rows. Missing `agents` on a zero entry is a valid empty day.
+ *
+ * Any missing/malformed breakdown hides the ranking instead of showing an
+ * undercount. Agents named `all`, empty, or malformed identifiers are ignored
+ * only when they carry no tokens; a dropped row with positive tokens makes the
+ * result incomplete. Negative, non-finite, or missing entry totals/agent token
+ * values are incomplete instead of silently skipped.
  */
 export function buildAgentRanking(
   entries: readonly DayEntry[],
@@ -84,20 +120,41 @@ export function buildAgentRanking(
   const accumulators = new Map<string, AgentAccumulator>();
 
   for (const entry of entries) {
-    if (!isFiniteNumber(entry.totalTokens) || entry.totalTokens <= 0) continue;
+    if (!isFiniteNumber(entry.totalTokens) || entry.totalTokens < 0) {
+      return incompleteResult(supported);
+    }
+
+    if (entry.totalTokens === 0) {
+      if (entry.agents === undefined) continue;
+      if (!Array.isArray(entry.agents)) return incompleteResult(supported);
+
+      for (const raw of entry.agents) {
+        if (!isAgentRowObject(raw)) return incompleteResult(supported);
+        if (typeof raw.agent !== 'string') return incompleteResult(supported);
+        const tokens = raw.totalTokens;
+        if (!isFiniteNumber(tokens) || tokens < 0) return incompleteResult(supported);
+        if (tokens > 0) return incompleteResult(supported);
+        // All-zero rows (valid ids, `all`, or blank) contribute nothing.
+      }
+      continue;
+    }
+
     if (!Array.isArray(entry.agents)) return incompleteResult(supported);
 
     let entryTokens = 0;
     for (const raw of entry.agents) {
-      if (!raw || typeof raw !== 'object') return incompleteResult(supported);
-      const agent = normalizeAgentId(raw.agent);
+      if (!isAgentRowObject(raw)) return incompleteResult(supported);
+      if (typeof raw.agent !== 'string') return incompleteResult(supported);
       const tokens = raw.totalTokens;
+      if (!isFiniteNumber(tokens) || tokens < 0) return incompleteResult(supported);
+
+      const agent = normalizeAgentId(raw.agent);
       if (!agent) {
-        // Filter `all`, empty, and malformed identifiers; coverage below still
-        // fails when the dropped row carried unaccounted tokens.
+        // Filter `all`, empty, and blank identifiers; a dropped row carrying
+        // tokens cannot be verified as part of the entry breakdown.
+        if (tokens > 0) return incompleteResult(supported);
         continue;
       }
-      if (!isFiniteNumber(tokens) || tokens < 0) return incompleteResult(supported);
       entryTokens += tokens;
 
       const cost = agentRowCost(raw);

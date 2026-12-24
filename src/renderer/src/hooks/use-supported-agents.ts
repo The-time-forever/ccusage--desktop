@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ALL_AGENTS, AVAILABLE_AGENTS } from '@shared/constants';
+import { AVAILABLE_AGENTS } from '@shared/constants';
+import { normalizeSupportedAgents } from '@renderer/utils/agent-ranking';
 
 let cachedSupportedAgents: string[] | null = null;
 let pendingSupportedAgents: Promise<string[]> | null = null;
@@ -10,17 +11,6 @@ export function clearSupportedAgentsCache(): void {
   supportedAgentsEpoch += 1;
   cachedSupportedAgents = null;
   pendingSupportedAgents = null;
-}
-
-function normalizeSupportedAgents(list: unknown): string[] {
-  if (!Array.isArray(list)) return [...AVAILABLE_AGENTS];
-  const agents = list.filter(
-    (item): item is string =>
-      typeof item === 'string' &&
-      item.length > 0 &&
-      item.toLowerCase() !== ALL_AGENTS
-  );
-  return agents.length > 0 ? agents : [...AVAILABLE_AGENTS];
 }
 
 /**
@@ -39,7 +29,7 @@ export function loadSupportedAgents(): Promise<string[]> {
       : Promise.resolve<string[]>([...AVAILABLE_AGENTS]);
 
   const pending = request
-    .then(normalizeSupportedAgents)
+    .then((list) => normalizeSupportedAgents(list, { fallbackWhenEmpty: true }))
     .catch(() => [...AVAILABLE_AGENTS])
     .then((agents) => {
       if (epoch === supportedAgentsEpoch) {

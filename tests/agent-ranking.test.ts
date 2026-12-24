@@ -7,7 +7,7 @@ import {
 } from '@shared/constants';
 import type { ReportCapabilities, ReportOptions } from '@shared/types';
 import { buildReportArgs, resolveReportRequest } from '@shared/report-request';
-import { buildAgentRanking } from '@renderer/utils/agent-ranking';
+import { buildAgentRanking, normalizeSupportedAgents } from '@renderer/utils/agent-ranking';
 import { cacheKey } from '@renderer/utils/report-cache';
 import { buildDashboardReportOptions } from '@renderer/utils/dashboard-query-plan';
 import { makeAgentRow, makeEntry } from './fixtures';
@@ -79,7 +79,7 @@ describe('buildAgentRanking', () => {
     });
   });
 
-  it('treats empty and zero/negative/invalid usage entries as complete with no rows', () => {
+  it('treats empty and zero-usage entries as complete with no rows', () => {
     expect(buildAgentRanking([])).toMatchObject({
       complete: true,
       rows: [],
@@ -91,9 +91,16 @@ describe('buildAgentRanking', () => {
 
     const zeroEntries = [
       makeEntry({ totalTokens: 0 }),
-      makeEntry({ totalTokens: -5 }),
-      makeEntry({ totalTokens: Number.NaN }),
       makeEntry({ totalTokens: 0, agents: [] }),
+      makeEntry({
+        totalTokens: 0,
+        agents: [
+          makeAgentRow({ agent: 'claude', totalTokens: 0, totalCost: 0 }),
+          makeAgentRow({ agent: ALL_AGENTS, totalTokens: 0, totalCost: 0 }),
+          makeAgentRow({ agent: '', totalTokens: 0, totalCost: 0 }),
+          makeAgentRow({ agent: '   ', totalTokens: 0, totalCost: 0 }),
+        ],
+      }),
     ];
     const zeroRanking = buildAgentRanking(zeroEntries, ['claude']);
     expect(zeroRanking).toEqual({
@@ -104,6 +111,116 @@ describe('buildAgentRanking', () => {
       supportedAgents: ['claude'],
       supportedCount: 1,
     });
+  });
+
+  it('returns incomplete when entry totalTokens is missing, negative or non-finite', () => {
+    const missingTotal = makeEntry({ totalTokens: 100 });
+    delete (missingTotal as Partial<DayEntry>).totalTokens;
+    const invalidEntries = [
+      missingTotal,
+      makeEntry({ totalTokens: -5 }),
+      makeEntry({ totalTokens: Number.NaN }),
+      makeEntry({ totalTokens: Number.POSITIVE_INFINITY }),
+    ];
+
+    for (const entry of invalidEntries) {
+      const ranking = buildAgentRanking([entry], ['claude']);
+      expect(ranking).toEqual({
+        complete: false,
+        rows: [],
+        activeAgents: [],
+        activeCount: 0,
+        supportedAgents: ['claude'],
+        supportedCount: 1,
+      });
+    }
+  });
+
+  it('validates zero-total entries with agents arrays and skips all-zero rows', () => {
+    const invalidZeroCases: Array<[string, DayEntry]> = [
+      [
+        'non-array agents',
+        makeEntry({
+          totalTokens: 0,
+          agents: 'invalid' as unknown as DayEntry['agents'],
+        }),
+      ],
+      [
+        'non-object row',
+        makeEntry({
+          totalTokens: 0,
+          agents: [null as unknown as AgentBreakdown],
+        }),
+      ],
+      [
+        'positive tokens with zero entry total',
+        makeEntry({
+          totalTokens: 0,
+          agents: [makeAgentRow({ agent: 'claude', totalTokens: 1, totalCost: 0 })],
+        }),
+      ],
+      [
+        'positive tokens on ignored agent id',
+        makeEntry({
+          totalTokens: 0,
+          agents: [makeAgentRow({ agent: ALL_AGENTS, totalTokens: 5, totalCost: 0 })],
+        }),
+      ],
+      [
+        'negative agent tokens',
+        makeEntry({
+          totalTokens: 0,
+          agents: [makeAgentRow({ agent: 'claude', totalTokens: -1, totalCost: 0 })],
+        }),
+      ],
+      [
+        'non-finite agent tokens',
+        makeEntry({
+          totalTokens: 0,
+          agents: [makeAgentRow({ agent: 'claude', totalTokens: Number.NaN, totalCost: 0 })],
+        }),
+      ],
+      [
+        'missing agent tokens',
+        makeEntry({
+          totalTokens: 0,
+          agents: [
+            { agent: 'claude', totalCost: 0 } as unknown as AgentBreakdown,
+          ],
+        }),
+      ],
+      [
+        'non-string agent identifier',
+        makeEntry({
+          totalTokens: 0,
+          agents: [
+            makeAgentRow({ agent: 123 as unknown as string, totalTokens: 0, totalCost: 0 }),
+          ],
+        }),
+      ],
+    ];
+
+    for (const [label, entry] of invalidZeroCases) {
+      const ranking = buildAgentRanking([entry], ['claude']);
+      expect(ranking.complete, label).toBe(false);
+      expect(ranking.rows, label).toEqual([]);
+    }
+
+    const zeroWithIgnoredRows = buildAgentRanking(
+      [
+        makeEntry({
+          totalTokens: 0,
+          agents: [
+            makeAgentRow({ agent: 'all', totalTokens: 0, totalCost: 0 }),
+            makeAgentRow({ agent: '   ', totalTokens: 0, totalCost: 0 }),
+            makeAgentRow({ agent: 'unknown', totalTokens: 0, totalCost: 0 }),
+          ],
+        }),
+      ],
+      ['claude']
+    );
+    expect(zeroWithIgnoredRows.complete).toBe(true);
+    expect(zeroWithIgnoredRows.rows).toEqual([]);
   });
 
   it('filters all/blank/unknown agent identifiers and zero-usage rows', () => {
@@ -202,6 +319,29 @@ describe('buildAgentRanking', () => {
         ],
       ],
       ['second entry missing agents', [validEntry, makeEntry({ totalTokens: 5 })]],
+      [
+        'dropped ignored row with positive tokens even when valid rows cover the total',
+        [
+          makeEntry({
+            totalTokens: 100,
+            agents: [
+              makeAgentRow({ agent: 'claude', totalTokens: 100, totalCost: 1 }),
+              makeAgentRow({ agent: ALL_AGENTS, totalTokens: 60, totalCost: 0 }),
+            ],
+          }),
+        ],
+      ],
+      [
+        'non-string agent identifier',
+        [
+          makeEntry({
+            totalTokens: 100,
+            agents: [
+              makeAgentRow({ agent: 42 as unknown as string, totalTokens: 100, totalCost: 1 }),
+            ],
+          }),
+        ],
+      ],
     ];
 
     for (const [label, entries] of cases) {
@@ -258,6 +398,50 @@ describe('buildAgentRanking', () => {
     expect(mixedCost.complete).toBe(true);
     expect(mixedCost.rows).toEqual([{ agent: 'claude', totalTokens: 150 }]);
     expect(mixedCost.rows[0].totalCost).toBeUndefined();
+  });
+});
+
+describe('normalizeSupportedAgents', () => {
+  it('trims, drops blank/all entries, dedupes in order and keeps explicit empty arrays', () => {
+    expect(
+      normalizeSupportedAgents([
+        '  claude  ',
+        'codex',
+        '',
+        '   ',
+        'ALL',
+        'all',
+        ' claude ',
+        ' Gemini ',
+        'codex',
+        'Opencode',
+        'opencode',
+      ])
+    ).toEqual(['claude', 'codex', 'Gemini', 'Opencode', 'opencode']);
+
+    expect(normalizeSupportedAgents([])).toEqual([]);
+    expect(normalizeSupportedAgents(['all', '', '   ', 'ALL'])).toEqual([]);
+    expect(normalizeSupportedAgents(undefined)).toEqual([...AVAILABLE_AGENTS]);
+    expect(normalizeSupportedAgents(null)).toEqual([...AVAILABLE_AGENTS]);
+    expect(normalizeSupportedAgents('not-an-array')).toEqual([...AVAILABLE_AGENTS]);
+  });
+
+  it('falls back to AVAILABLE_AGENTS on empty IPC results only when requested', () => {
+    expect(normalizeSupportedAgents([], { fallbackWhenEmpty: true })).toEqual([
+      ...AVAILABLE_AGENTS,
+    ]);
+    expect(
+      normalizeSupportedAgents(['all', '', '   '], { fallbackWhenEmpty: true })
+    ).toEqual([...AVAILABLE_AGENTS]);
+    expect(
+      normalizeSupportedAgents(null, { fallbackWhenEmpty: true })
+    ).toEqual([...AVAILABLE_AGENTS]);
+    expect(
+      normalizeSupportedAgents([' claude ', 'claude', 'ALL'], { fallbackWhenEmpty: true })
+    ).toEqual(['claude']);
+    expect(
+      normalizeSupportedAgents([], { fallbackWhenEmpty: false })
+    ).toEqual([]);
   });
 });
 

@@ -368,6 +368,7 @@ export const en = {
 
   'modelCoverage.partial': 'Model breakdowns cover {percent} of total tokens.',
   'modelCoverage.exceeds': 'Model breakdowns total {percent} of recorded tokens.',
+  'modelCoverage.exceedsZero': 'Model tokens exceed recorded entry totals.',
   'modelCoverage.unknown': 'No entry token totals recorded.',
   'modelCoverage.missingFields': 'Some model breakdowns are missing cache fields.',
   'modelCoverage.missingEntryTotals': 'Some entries lack a recorded token total.',
@@ -783,6 +784,7 @@ export const zhCN: Record<TranslationKey, string> = {
 
   'modelCoverage.partial': '模型分项覆盖总 Token 的 {percent}。',
   'modelCoverage.exceeds': '模型分项合计为记录总 Token 的 {percent}。',
+  'modelCoverage.exceedsZero': '模型 Token 超过记录总量。',
   'modelCoverage.unknown': '未记录条目 Token 总量。',
   'modelCoverage.missingFields': '部分模型分项缺少缓存字段。',
   'modelCoverage.missingEntryTotals': '部分条目缺少记录的总 Token。',
