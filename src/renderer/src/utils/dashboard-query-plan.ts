@@ -16,6 +16,7 @@
  *   instead of being polluted by a combined query that always includes today.
  */
 import { addDays, isValidIsoDate } from './date-range';
+import type { MissingPricingSummary } from './report-warnings';
 
 /**
  * Safety ceiling for a combined query window, counted inclusively in calendar
@@ -166,6 +167,12 @@ export interface SummarySnapshotIdentity {
 export interface SummarySnapshot<TEntry> {
   identity: SummarySnapshotIdentity;
   entries: TEntry[];
+  /**
+   * Missing-pricing diagnostics captured with this snapshot. Retained so a
+   * same-identity summary keeps showing warnings derived from CLI totals even
+   * when per-entry data carries no explicit missingPricing flags.
+   */
+  pricing: MissingPricingSummary;
   timestamp: number;
 }
 

@@ -20,11 +20,15 @@ import {
   type ModelTokenCoverage,
 } from './model-usage';
 import {
+  addDays,
+  addMonthsToMonthStart,
   formatLocalDate,
   getBucketKey,
   getIsoWeekKey,
   getIsoWeekStart,
   getMonthKey,
+  getMonthStart,
+  getTodayLocalDate,
   isCurrentBucket,
   isValidIsoDate,
   parseLocalDate,
@@ -39,6 +43,13 @@ export interface ParsedReport {
   totals: SummaryEntry;
   /** CLI-provided totals, when present. */
   cliTotals: SummaryEntry | null;
+  /**
+   * Canonical report sections present in the raw JSON (including empty ones).
+   * Multi-section output can include a `totals` block that is not tied to one
+   * selected section, so totals are only trusted when exactly one section is
+   * present and it matches the selected report period.
+   */
+  sections: ReportPeriod[];
   daily: DayEntry[];
   weekly: DayEntry[];
   monthly: DayEntry[];
@@ -229,12 +240,19 @@ export function getReportEntries(parsed: ParsedReport, period: ReportPeriod): Da
 }
 
 /**
- * Totals for the selected period. CLI totals win when present; otherwise
- * blocks are summed from their block structure and entry reports are summed
- * from the selected section only.
+ * Totals for the selected period. CLI totals are used only when the output
+ * contains exactly one report section and it matches `period`; multi-section
+ * output (whose `totals` may span several sections) and mismatched selections
+ * fall back to summing the selected section strictly. Missing numeric fields
+ * stay `undefined` instead of being fabricated as zero.
  */
 export function getReportTotals(parsed: ParsedReport, period: ReportPeriod): ReportTotals {
-  if (parsed.cliTotals) {
+  const sections = Array.isArray(parsed.sections) ? parsed.sections : [];
+  const cliTotalsMatch =
+    parsed.cliTotals !== null &&
+    (!Array.isArray(parsed.sections) ||
+      (sections.length === 1 && sections[0] === period));
+  if (cliTotalsMatch && parsed.cliTotals) {
     const totals = parsed.cliTotals;
     return {
       totalTokens: isFiniteNumber(totals.totalTokens) ? totals.totalTokens : undefined,
@@ -258,7 +276,10 @@ export function getReportTotals(parsed: ParsedReport, period: ReportPeriod): Rep
 export function parseReportJson(raw: string): ParsedReport | null {
   try {
     const json = JSON.parse(raw) as ReportJson;
-    const daily = extractEntries(json.daily);
+    let daily = extractEntries(json.daily);
+    if (daily.length === 0 && json.dailyReport?.daily) {
+      daily = extractEntries(json.dailyReport.daily);
+    }
     const weekly = extractEntries(json.weekly);
     const monthly = extractEntries(json.monthly);
 
@@ -274,6 +295,22 @@ export function parseReportJson(raw: string): ParsedReport | null {
     }
 
     const blocks = extractBlocks(json.blocks);
+
+    const hasSectionValue = (value: unknown): boolean => value !== undefined && value !== null;
+    const sections: ReportPeriod[] = [];
+    if (hasSectionValue(json.daily) || hasSectionValue(json.dailyReport)) {
+      sections.push('daily');
+    }
+    if (hasSectionValue(json.weekly)) sections.push('weekly');
+    if (hasSectionValue(json.monthly)) sections.push('monthly');
+    if (
+      hasSectionValue(json.session) ||
+      hasSectionValue(json.sessions) ||
+      hasSectionValue(json.sessionReport)
+    ) {
+      sections.push('session');
+    }
+    if (hasSectionValue(json.blocks)) sections.push('blocks');
 
     const entriesByPeriod: Record<ReportPeriod, DayEntry[]> = {
       daily,
@@ -347,6 +384,7 @@ export function parseReportJson(raw: string): ParsedReport | null {
     return {
       totals,
       cliTotals,
+      sections,
       daily,
       weekly,
       monthly,
@@ -567,32 +605,32 @@ export function buildCalendarHeatMapData(
 // ---------------------------------------------------------------------------
 
 /**
- * Sliding window sizes (fixed, not user-configurable).
+ * Calendar windows for the preset "since" dates. Each preset includes the
+ * current day/week/month:
  *
- * Each value is expressed in days and measured from "today" so the window is
- * always relative to the current date — never aligned to natural month/week
- * boundaries. This keeps the number of data points in a tight band regardless
- * of how long the agent has been collecting data:
+ * - Daily:   the last 30 calendar days including today (today - 29 days)
+ * - Weekly:  the last 26 ISO weeks (Mon–Sun) including the current week
+ *            (Monday of the current week - 25 weeks)
+ * - Monthly: the last 12 calendar months including the current month
+ *            (first day of the current month - 11 months)
  *
- * - Daily:   30 days  → ~30 data points
- * - Weekly:  182 days (26 weeks) → ~26 data points after aggregation
- * - Monthly: 365 days (12 months) → ~12 data points after aggregation
+ * These match `generateDateRange`'s inclusive buckets, so the generated bucket
+ * count stays 30 / 26 / 12 without an extra partial-leading group.
  */
-export const GRANULARITY_WINDOW_DAYS: Record<Granularity, number> = {
-  daily: 30,
-  weekly: 182,
-  monthly: 365,
-};
+export function computeSinceDate(
+  granularity: Granularity,
+  now: Date | string = new Date()
+): string {
+  let today: string;
+  if (typeof now === 'string') {
+    today = isValidIsoDate(now) ? now : getTodayLocalDate();
+  } else {
+    today = Number.isFinite(now.getTime()) ? getTodayLocalDate(now) : getTodayLocalDate();
+  }
 
-/**
- * Compute the `--since` date (YYYY-MM-DD) for the given granularity.
- * Returns today minus the window size, in local time.
- */
-export function computeSinceDate(granularity: Granularity): string {
-  const days = GRANULARITY_WINDOW_DAYS[granularity];
-  const dt = new Date();
-  dt.setDate(dt.getDate() - days);
-  return formatLocalDate(dt);
+  if (granularity === 'daily') return addDays(today, -29);
+  if (granularity === 'weekly') return addDays(getIsoWeekStart(today), -25 * 7);
+  return addMonthsToMonthStart(getMonthStart(today), -11);
 }
 
 /**

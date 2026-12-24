@@ -89,6 +89,16 @@ export function getMonthEnd(isoDate: string): string {
   return formatLocalDate(new Date(dt.getFullYear(), dt.getMonth() + 1, 0));
 }
 
+/**
+ * First day of the month `months` months from the month containing `isoDate`.
+ * Uses calendar-month arithmetic (never day offsets) so month lengths, leap
+ * years and year boundaries stay exact.
+ */
+export function addMonthsToMonthStart(isoDate: string, months: number): string {
+  const dt = parseLocalDate(getMonthStart(isoDate));
+  return formatLocalDate(new Date(dt.getFullYear(), dt.getMonth() + months, 1));
+}
+
 export function getYearStart(isoDate: string): string {
   const dt = parseLocalDate(isoDate);
   return `${dt.getFullYear()}-01-01`;

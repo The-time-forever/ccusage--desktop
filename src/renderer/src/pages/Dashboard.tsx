@@ -415,9 +415,17 @@ function DashboardContent({
   const currentSummarySnapshot = useMemo<SummarySnapshot<DayEntry> | null>(() => {
     if (summaryQueryStatus !== 'ready' || !summaryQueryParsed) return null;
     if (summaryQueryLastUpdated === null) return null;
+    const entries = filterEntriesByDateRange(summaryQueryParsed.allEntries, monthStart, today);
     return {
       identity: summaryIdentity,
-      entries: filterEntriesByDateRange(summaryQueryParsed.allEntries, monthStart, today),
+      entries,
+      pricing: mergeMissingPricingSummaries(
+        {
+          hasMissingPricing: summaryQueryParsed.hasMissingPricing,
+          unpricedModels: summaryQueryParsed.unpricedModels,
+        },
+        summarizeEntryMissingPricing(entries)
+      ),
       timestamp: summaryQueryLastUpdated,
     };
   }, [
@@ -433,14 +441,23 @@ function DashboardContent({
 
   useEffect(() => {
     if (currentSummarySnapshot) {
-      setRetainedSummary((previous) =>
-        previous &&
-        isSameSummaryIdentity(previous.identity, currentSummarySnapshot.identity) &&
-        previous.timestamp === currentSummarySnapshot.timestamp &&
-        previous.entries === currentSummarySnapshot.entries
+      setRetainedSummary((previous) => {
+        if (!previous) return currentSummarySnapshot;
+        const samePricing =
+          previous.pricing.hasMissingPricing ===
+            currentSummarySnapshot.pricing.hasMissingPricing &&
+          previous.pricing.unpricedModels.length ===
+            currentSummarySnapshot.pricing.unpricedModels.length &&
+          previous.pricing.unpricedModels.every(
+            (name, index) => name === currentSummarySnapshot.pricing.unpricedModels[index]
+          );
+        return isSameSummaryIdentity(previous.identity, currentSummarySnapshot.identity) &&
+          previous.timestamp === currentSummarySnapshot.timestamp &&
+          previous.entries === currentSummarySnapshot.entries &&
+          samePricing
           ? previous
-          : currentSummarySnapshot
-      );
+          : currentSummarySnapshot;
+      });
       return;
     }
     // No current snapshot: drop any retained snapshot from another identity
@@ -533,10 +550,18 @@ function DashboardContent({
       }));
     return mergeMissingPricingSummaries(
       ...parsedPricing,
+      summarySnapshot?.pricing ?? null,
       summarizeEntryMissingPricing(summaryEntries),
       trendReady ? summarizeEntryMissingPricing(trendEntries) : null
     );
-  }, [summaryQueryParsed, trendQueryParsed, summaryEntries, trendEntries, trendReady]);
+  }, [
+    summaryQueryParsed,
+    trendQueryParsed,
+    summarySnapshot,
+    summaryEntries,
+    trendEntries,
+    trendReady,
+  ]);
 
   const heatmapPartialInputWarnings = useMemo(
     () => collectPartialInputWarnings([heatmapResult]),
