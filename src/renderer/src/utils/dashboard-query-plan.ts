@@ -23,8 +23,10 @@
  *   A purely historical trend query therefore keeps the longer historical
  *   cache TTL instead of being polluted by a query that includes today.
  */
-import type { ReportOptions } from '@shared/types';
+import type { CliExecutionResult, ReportOptions } from '@shared/types';
 import { addDays, isValidIsoDate } from './date-range';
+import { deriveReportStatus, type ReportLoadStatus } from './report-errors';
+import type { ReportFailure } from './report-query-state';
 import type { MissingPricingSummary } from './report-warnings';
 
 /**
@@ -121,6 +123,23 @@ export function getEffectiveTrendRange(
     from: trend.from,
     to: trend.to > today ? today : trend.to,
   };
+}
+
+/**
+ * Range actually displayed and opened by the dashboard: the effective trend
+ * range clamped to today. Null when the effective range is empty (entirely
+ * future or invalid), so range labels are hidden and "open full report" is
+ * disabled instead of showing/opening a range that was never queried.
+ */
+export function getDashboardDisplayRange(
+  effectiveTrend: DashboardTrendRange | null
+): DashboardTrendRange | null {
+  if (!effectiveTrend) return null;
+  if (!isValidIsoDate(effectiveTrend.from) || !isValidIsoDate(effectiveTrend.to)) {
+    return null;
+  }
+  if (effectiveTrend.from > effectiveTrend.to) return null;
+  return { from: effectiveTrend.from, to: effectiveTrend.to };
 }
 
 /**
@@ -293,6 +312,150 @@ export function deriveSplitTrendStatus({
   if (required.includes('loading')) return 'loading';
   if (required.includes('error')) return 'error';
   return 'ready';
+}
+
+export type DashboardTrendStatus = ReportLoadStatus | 'empty';
+
+export interface TrendCoordinationInput {
+  effectiveTrend: DashboardTrendRange | null;
+  isCombined: boolean;
+  monthStart: string;
+  today: string;
+  /** Split-mode historical query window; null in combined mode or for an empty range. */
+  historicalTrend: DashboardQueryWindow | null;
+  /** Displayed summary snapshot (current or same-identity retained), or null. */
+  summarySnapshot: { timestamp: number } | null;
+  /** Displayed summary status after retained-snapshot fallback. */
+  summaryStatus: ReportLoadStatus;
+  summaryLoading: boolean;
+  summaryError: ReportFailure | null;
+  combinedResult: CliExecutionResult | null;
+  combinedParsed: boolean;
+  combinedLoading: boolean;
+  combinedError: ReportFailure | null;
+  historicalResult: CliExecutionResult | null;
+  historicalParsed: boolean;
+  historicalLoading: boolean;
+  historicalError: ReportFailure | null;
+  historicalLastUpdated: number | null;
+}
+
+export interface TrendCoordination {
+  status: DashboardTrendStatus;
+  error: ReportFailure | null;
+  ready: boolean;
+  /** True while a required trend source is loading (drives retry spinners). */
+  loading: boolean;
+  usesSummary: boolean;
+  usesHistorical: boolean;
+  /** Derived status of the split historical query ('ready' when unused). */
+  historicalStatus: ReportLoadStatus;
+  intersectsMonthToDate: boolean;
+  lastUpdated: number | null;
+}
+
+/**
+ * Coordinate the trend card's status, error, busy flag, timestamp and source
+ * flags across combined, split (current-month summary +/or historical), and
+ * empty (entirely future) effective ranges. Behavior matches the dashboard's
+ * previous inline branches:
+ * - combined: one query supplies the trend, timestamp matches the displayed
+ *   summary snapshot;
+ * - split: required summary (current or retained snapshot) and/or historical
+ *   query determine status; a summary failure only surfaces in the trend area
+ *   when no displayed snapshot exists; timestamp is never mixed (summary
+ *   snapshot when the range intersects the current month, historical
+ *   timestamp for pure-history ranges);
+ * - empty effective range: no query, no error, not ready, not loading.
+ */
+export function deriveTrendCoordination({
+  effectiveTrend,
+  isCombined,
+  monthStart,
+  today,
+  historicalTrend,
+  summarySnapshot,
+  summaryStatus,
+  summaryLoading,
+  summaryError,
+  combinedResult,
+  combinedParsed,
+  combinedLoading,
+  combinedError,
+  historicalResult,
+  historicalParsed,
+  historicalLoading,
+  historicalError,
+  historicalLastUpdated,
+}: TrendCoordinationInput): TrendCoordination {
+  const intersectsMonthToDate = trendIntersectsMonthToDate(
+    effectiveTrend,
+    monthStart,
+    today
+  );
+  const usesSummary = !isCombined && intersectsMonthToDate;
+  const usesHistorical = !isCombined && historicalTrend !== null;
+
+  const combinedTrendStatus = deriveReportStatus(
+    combinedResult,
+    combinedParsed,
+    combinedLoading,
+    combinedError
+  );
+  const historicalStatus: ReportLoadStatus = usesHistorical
+    ? deriveReportStatus(
+        historicalResult,
+        historicalParsed,
+        historicalLoading,
+        historicalError
+      )
+    : 'ready';
+
+  const status: DashboardTrendStatus = !effectiveTrend
+    ? 'empty'
+    : isCombined
+      ? combinedTrendStatus
+      : deriveSplitTrendStatus({
+          usesSummary,
+          usesHistorical,
+          summaryStatus,
+          historicalStatus,
+        });
+  const ready = status === 'ready';
+
+  const error = !effectiveTrend
+    ? null
+    : isCombined
+      ? combinedError
+      : usesHistorical && historicalError
+        ? historicalError
+        : usesSummary && summarySnapshot === null
+          ? summaryError
+          : null;
+
+  const loading = isCombined
+    ? combinedLoading
+    : (usesSummary && summarySnapshot === null && summaryLoading) ||
+      (usesHistorical && historicalLoading);
+
+  const lastUpdated =
+    !ready || !effectiveTrend
+      ? null
+      : isCombined || usesSummary
+        ? summarySnapshot?.timestamp ?? null
+        : historicalLastUpdated;
+
+  return {
+    status,
+    error,
+    ready,
+    loading,
+    usesSummary,
+    usesHistorical,
+    historicalStatus,
+    intersectsMonthToDate,
+    lastUpdated,
+  };
 }
 
 export interface SplitTrendEntrySources<TEntry extends { date?: string }> {
