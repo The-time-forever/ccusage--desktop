@@ -41,8 +41,10 @@ export class CliBridge {
   constructor() {
     this.isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
     this.binaryPath = this.resolveBinaryPath();
-    this.capabilityResolver = new ReportCapabilityResolver((args) => this.execute(args));
     this.reportScheduler = new ReportRequestScheduler();
+    this.capabilityResolver = new ReportCapabilityResolver((args) =>
+      this.reportScheduler.run(JSON.stringify(args), () => this.execute(args))
+    );
   }
 
   private clearCapabilityCaches(): void {
