@@ -74,6 +74,8 @@ build/              electron-builder resources (icons, entitlements)
   `http://localhost:5173`, and Electron (via `wait-on`).
 - `pnpm build` stages the kernel, compiles main/preload with tsc, and emits
   `dist/renderer/` with Vite.
+- `pnpm test` runs the Vitest synthetic tests in `tests/` (no personal report
+  data, paths, or session IDs).
 - electron-builder packages `dist/**/*` plus `resources/binaries` as
   `extraResources`. Only the host platform is ever staged, so an artifact ships
   exactly one kernel.

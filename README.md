@@ -28,12 +28,12 @@ The kernel is a pinned npm dependency copied into the app bundle as a sidecar. T
 
 | Area | What you get |
 | --- | --- |
-| **Dashboard** | Cost, total tokens, input/output tokens, cache hit rate, trend charts, and a 12-month token-density heat map |
-| **Reports** | Daily, weekly, monthly, session, and billing-block views; chart, JSON, raw-output, and export tabs |
+| **Dashboard** | Fixed today/month summary, today's breakdown, range/granularity/metric trend views, agent usage ranking, model breakdowns, and an on-demand agent-scoped 12-month heat map |
+| **Reports** | Daily, weekly, monthly, session, and billing-block views with capability-aware filters, sortable detail table, charts, raw JSON/output, and CSV/JSON export |
 | **Agent coverage** | Every harness the pinned kernel supports, discovered from the CLI itself — Claude Code, Codex, OpenCode, Antigravity, Grok Build, ZCode, DeepSeek Harness, and more |
-| **Cost visibility** | Model breakdowns, cache reads/writes, reasoning tokens, and estimated USD cost |
+| **Cost visibility** | Model token totals, cache reads/writes, reasoning tokens, and USD cost |
 | **Desktop integration** | Tray, close-to-tray, always-on-top, launch at startup, and auto-update |
-| **Localized UI** | English and Simplified Chinese, with light, dark, and system themes |
+| **Localized UI** | English and Simplified Chinese, with light, dark, and system themes; theme-aware charts |
 | **Local-first** | Agent logs stay on your machine; the bundled kernel runs with `CCUSAGE_TELEMETRY_DISABLED=1` |
 
 ## Download
@@ -45,6 +45,19 @@ Grab the latest build from [Releases](https://github.com/The-time-forever/ccusag
 - **Linux x64** — `.AppImage` or `.deb`
 
 The current builds are unsigned. Windows may show a SmartScreen prompt, and macOS Gatekeeper requires a manual open. Signing and notarization can be added once the required secrets are configured.
+
+## Development
+
+```bash
+pnpm install
+pnpm dev        # Electron + Vite dev server
+pnpm test       # Vitest synthetic tests
+pnpm typecheck
+pnpm lint
+pnpm build      # stage kernel, compile main/preload, build renderer
+```
+
+The built-in browser preview can also run against Vite alone with `pnpm dev:renderer` (`http://localhost:5173`).
 
 ## Contributing
 
