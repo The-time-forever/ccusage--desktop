@@ -10,7 +10,7 @@ import About from './pages/About';
 import { AppConfig } from '@shared/types';
 import { DEFAULT_CONFIG } from '@shared/constants';
 import { I18nProvider } from './i18n';
-import { resolveTheme } from './utils/theme';
+import { resolveTheme, THEME_STORAGE_KEY } from './utils/theme';
 
 export default function App() {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
@@ -52,6 +52,11 @@ export default function App() {
 
   useEffect(() => {
     if (!config.theme) return;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, config.theme);
+    } catch {
+      // Storage can be unavailable; theme still applies for this session.
+    }
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const applyTheme = () => {
       document.documentElement.setAttribute(

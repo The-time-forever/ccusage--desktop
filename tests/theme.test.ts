@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { resolveTheme } from '../src/renderer/src/utils/theme';
+import {
+  resolveInitialTheme,
+  resolveTheme,
+} from '../src/renderer/src/utils/theme';
 
 describe('resolveTheme', () => {
   it('returns explicit light and dark themes unchanged', () => {
@@ -14,6 +17,14 @@ describe('resolveTheme', () => {
   it('resolves system theme from the dark-mode preference', () => {
     expect(resolveTheme('system', true)).toBe('dark');
     expect(resolveTheme('system', false)).toBe('light');
+  });
+
+  it('prefers a saved explicit theme before first paint and falls back to system', () => {
+    expect(resolveInitialTheme('dark', false)).toBe('dark');
+    expect(resolveInitialTheme('light', true)).toBe('light');
+    expect(resolveInitialTheme('system', true)).toBe('dark');
+    expect(resolveInitialTheme(null, true)).toBe('dark');
+    expect(resolveInitialTheme('invalid', false)).toBe('light');
   });
 });
 

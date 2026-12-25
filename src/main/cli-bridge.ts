@@ -40,12 +40,14 @@ export class CliBridge {
     this.isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
     this.binaryPath = this.resolveBinaryPath();
     this.reportScheduler = new ReportRequestScheduler();
-    this.capabilityResolver = new ReportCapabilityResolver((args) =>
-      this.reportScheduler.run(
-        `help:${this.binaryGeneration}:${JSON.stringify(args)}`,
-        () => this.execute(args)
-      )
-    );
+    this.capabilityResolver = new ReportCapabilityResolver((args) => {
+      const generation = this.binaryGeneration;
+      const binaryPath = this.binaryPath;
+      return this.reportScheduler.run(
+        `help:${generation}:${JSON.stringify(args)}`,
+        () => this.executeWithBinary(binaryPath, args)
+      );
+    });
   }
 
   /**
@@ -129,10 +131,17 @@ export class CliBridge {
   }
 
   public async execute(args: string[]): Promise<CliExecutionResult> {
+    return this.executeWithBinary(this.binaryPath, args);
+  }
+
+  private async executeWithBinary(
+    binaryPath: string,
+    args: string[]
+  ): Promise<CliExecutionResult> {
     const startTime = Date.now();
     return new Promise((resolve) => {
       execFile(
-        this.binaryPath,
+        binaryPath,
         args,
         {
           maxBuffer: 100 * 1024 * 1024,
@@ -256,8 +265,10 @@ export class CliBridge {
     const args = buildReportArgs(options, capabilities);
     // Coalesce identical in-flight reports (e.g. rapid dashboard toggles) and
     // bound how many CLI processes run at once.
-    const key = `report:${this.binaryGeneration}:${JSON.stringify(args)}`;
-    return this.reportScheduler.run(key, () => this.execute(args));
+    const generation = this.binaryGeneration;
+    const binaryPath = this.binaryPath;
+    const key = `report:${generation}:${JSON.stringify(args)}`;
+    return this.reportScheduler.run(key, () => this.executeWithBinary(binaryPath, args));
   }
 
   public async getVersion(): Promise<string> {
