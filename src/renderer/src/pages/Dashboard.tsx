@@ -967,7 +967,6 @@ function DashboardContent({
         </div>
         <div className="dashboard-toolbar">
           <div className="dashboard-toolbar-group">
-            <span className="dashboard-toolbar-label">{t('dashboard.agent')}</span>
             <AgentSwitcher
               options={detectedAgents}
               value={quickAgent}
@@ -1110,7 +1109,6 @@ function DashboardContent({
               {cacheHitHint && <div className="breakdown-hint">{cacheHitHint}</div>}
             </div>
           </div>
-          <p className="breakdown-formula">{t('dashboard.breakdown.cacheHitFormula')}</p>
         </div>
 
         {/* Trend / by-model chart: range-scoped, independent of fixed summary */}
@@ -1270,7 +1268,11 @@ function DashboardContent({
           ) : effectiveTrend.from === effectiveTrend.to && singleDayDetail ? (
             <div className="chart-main day-detail-inline">
               <div className="day-detail-inline-header">
-                <div className="card-title">{t('dashboard.dayDetail.title')}</div>
+                <div className="card-title">
+                  {effectiveTrend.from === today
+                    ? t('dashboard.dayDetail.todayTitle')
+                    : t('dashboard.dayDetail.title')}
+                </div>
                 <span className="cache-timestamp">
                   {formatDisplayDate(language, effectiveTrend.from)}
                 </span>

@@ -106,9 +106,11 @@ describe('i18n copy audit', () => {
     expect(en['agents.subtitle']).toBe('Agent adapters supported by ccusage');
     expect(en['agents.supportedBody']).toBe('Click an agent to open its website.');
     expect(en['agents.dataLocationsHelp']).toBe('Default agent data locations. Click to open.');
-    expect(en['about.description'].length).toBeLessThan(120);
+    expect(en['about.description']).toBe(
+      'ccusage is a command-line tool that analyzes token usage and costs from various AI coding agent logs stored locally on your machine. This desktop application provides a graphical interface for generating reports, managing adapters, and visualizing your AI coding spend.'
+    );
     expect(zhCN['about.description']).toBe(
-      'ccusage 分析本地编程代理日志中的 Token 用量与费用。本应用提供图形界面。'
+      'ccusage 是一个命令行工具，用于分析本地存储的各类 AI 编程代理日志中的 Token 用量和费用。本桌面应用提供图形界面，用于生成报告、管理适配器并可视化 AI 编程支出。'
     );
   });
 });
